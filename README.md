@@ -1,7 +1,7 @@
-# 指示注釈ツール (Instructional-app)
+# 指示注釈ツール (instructionaltool)
 
 画像・PDF・スクリーンショットの上に、番号付きの矩形・矢印・点・線を置き、番号ごとに文章で指示を書いて、Claudeなどに渡すためのツールです。
-HTMLファイル1つで動作します(`shiji_annotator.html` をブラウザで開くだけ。インストール不要・オフライン可)。
+HTMLファイル1つで動作します(`instructionaltool.html` をブラウザで開くだけ。インストール不要・オフライン可)。
 
 ## 使い方
 
