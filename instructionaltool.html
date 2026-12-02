@@ -101,6 +101,29 @@ input[type=range]{width:120px;accent-color:var(--primary)}
 .modal .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#222;color:#fff;padding:9px 16px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:70;max-width:90vw}
 #toast.on{opacity:.95}
+.stage,.stage svg,.stage svg text{user-select:none;-webkit-user-select:none}
+.stage svg *{-webkit-user-drag:none}
+.helpBg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:80;display:flex;align-items:center;justify-content:center;padding:12px}
+.helpBg[hidden]{display:none}
+.help{background:#fff;border-radius:12px;width:min(1000px,100%);height:min(780px,100%);display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.35);overflow:hidden}
+.helpHead{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line)}
+.helpHead b{font-size:16px}
+#helpPos{color:var(--sub);font-size:12px;margin-right:auto}
+.helpBody{flex:1;min-height:0;display:grid;grid-template-columns:210px 1fr}
+#helpNav{overflow:auto;border-right:1px solid var(--line);padding:8px;background:#fafbfc}
+#helpNav button{display:flex;gap:8px;align-items:center;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:6px;font-size:13px}
+#helpNav button:hover{background:#eef1ff}
+#helpNav button.on{background:#e8ebff;color:var(--primary);font-weight:700}
+#helpNav .no{flex:none;width:20px;height:20px;border-radius:50%;background:#dfe3e9;color:#333;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+#helpNav button.on .no{background:var(--primary);color:#fff}
+#helpMain{overflow:auto;padding:14px 20px}
+#helpFig{border:1px solid var(--line);border-radius:10px;background:#f3f5f8;padding:8px}
+#helpFig svg{display:block;width:100%;height:auto}
+#helpText h3{margin:14px 0 6px;font-size:17px}
+#helpText p,#helpText li{line-height:1.8;font-size:14px}
+#helpText ul{padding-left:20px;margin:6px 0}
+.helpFoot{display:flex;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--line)}
+@media (max-width:700px){.helpBody{grid-template-columns:1fr;grid-template-rows:auto 1fr}#helpNav{display:flex;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line)}#helpNav button{width:auto;white-space:nowrap}}
 @media (max-width:900px){.main{grid-template-columns:1fr;grid-template-rows:60% 40%}.panel{border-left:none;border-top:1px solid var(--line)}}
 </style>
 </head>
@@ -121,6 +144,7 @@ input[type=range]{width:120px;accent-color:var(--primary)}
       </div>
     </span>
     <button class="btn danger" id="btnReset" title="画像と指示内容をすべて消して最初の状態に戻します">リセット</button>
+    <button class="btn" id="btnHelp" title="使い方を、流れに沿って図つきで読めます">使い方</button>
   </div>
 </header>
 
@@ -353,28 +377,31 @@ function badgeOne(s, part, ri, page, screen, numOverride){
   cx = Math.min(Math.max(cx, r), page.w - r); cy = Math.min(Math.max(cy, r), page.h - r);
   const n = numOverride || numOf(s);
   const fs = u*(n<10 ? 1.15 : n<100 ? 0.95 : 0.75);
-  const idAttr = screen ? ` data-id="${s.id}" data-ri="${ri}"` : '';
+  const idAttr = screen ? ` data-id="${s.id}" data-ri="${ri}" data-badge="1"` : '';
   return `<g${idAttr}><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="${c}" stroke="#fff" stroke-width="${f(u*0.18)}"/>` +
          `<text x="${f(cx)}" y="${f(cy)}" dy=".35em" text-anchor="middle" font-size="${f(fs)}" font-weight="700" fill="#fff" font-family='${FONT}' pointer-events="none">${n}</text></g>`;
 }
 const CURSORS = {nw:'nwse-resize',se:'nwse-resize',ne:'nesw-resize',sw:'nesw-resize',n:'ns-resize',s:'ns-resize',e:'ew-resize',w:'ew-resize'};
 function handlesMarkup(s){
-  const z = ui.zoom, size = 10/z, hs = [];
+  const z = ui.zoom, size = 13/z, hs = [];
   const part = partsOf(s)[ui.sub] || s;
   let extra = '';
   if(s.type === 'rect'){
     const R = rectNorm(part), c0 = {x:R.x + R.w/2, y:R.y + R.h/2}, th = (part.rot||0)*Math.PI/180;
     [['nw',R.x,R.y],['n',R.x+R.w/2,R.y],['ne',R.x+R.w,R.y],['e',R.x+R.w,R.y+R.h/2],['se',R.x+R.w,R.y+R.h],['s',R.x+R.w/2,R.y+R.h],['sw',R.x,R.y+R.h],['w',R.x,R.y+R.h/2]]
       .forEach(([k,x,y]) => { const q = rotPt({x,y}, c0, th); hs.push([k,q.x,q.y]); });
-    const top = rotPt({x:c0.x, y:R.y}, c0, th), rh = rotPt({x:c0.x, y:R.y - 30/z}, c0, th);
+    const top = rotPt({x:c0.x, y:R.y}, c0, th), rh = rotPt({x:c0.x, y:R.y - 32/z}, c0, th);
     extra = `<line x1="${f(top.x)}" y1="${f(top.y)}" x2="${f(rh.x)}" y2="${f(rh.y)}" stroke="#0017C1" stroke-width="${f(1.6/z)}" pointer-events="none"/>` +
-            `<circle data-h="rot" cx="${f(rh.x)}" cy="${f(rh.y)}" r="${f(6.5/z)}" fill="#fff" stroke="#0017C1" stroke-width="${f(1.6/z)}" style="cursor:grab"/>`;
+            `<circle data-h="rot" cx="${f(rh.x)}" cy="${f(rh.y)}" r="${f(8/z)}" fill="#fff" stroke="#0017C1" stroke-width="${f(1.6/z)}" style="cursor:grab"/>`;
   } else if(s.type === 'arrow' || s.type === 'line'){
     part.pts.forEach((p,i) => hs.push([String(i),p[0],p[1]]));
   }
-  return extra + hs.map(([k,x,y]) =>
-    `<rect data-h="${k}" x="${f(x-size/2)}" y="${f(y-size/2)}" width="${f(size)}" height="${f(size)}" rx="${f(size*0.2)}" fill="#fff" stroke="#0017C1" stroke-width="${f(1.6/z)}" style="cursor:${CURSORS[k]||'crosshair'}"/>`
-  ).join('');
+  const hit = 24/z;
+  return extra + hs.map(([k,x,y]) => {
+    const cs = `cursor:${CURSORS[k]||'crosshair'}`;
+    return `<rect data-h="${k}" x="${f(x-hit/2)}" y="${f(y-hit/2)}" width="${f(hit)}" height="${f(hit)}" fill="transparent" style="${cs}"/>` +
+      `<rect data-h="${k}" x="${f(x-size/2)}" y="${f(y-size/2)}" width="${f(size)}" height="${f(size)}" rx="${f(size*0.2)}" fill="#fff" stroke="#0017C1" stroke-width="${f(1.6/z)}" style="${cs}"/>`;
+  }).join('');
 }
 
 /* ---- 画面の描画 ---- */
@@ -481,9 +508,9 @@ function updateSel(opt){
   }
 }
 const HINTS = {
-  select:'図をクリックで選択。選択後、端点・折れ点をドラッグすると点だけ移動、それ以外をドラッグすると図ごと移動します。図の上で右クリック → 同一番号の図を追加 / 図を削除(線・矢印は点の追加・削除も)。矩形は上の丸いハンドルで回転できます。',
-  rect:'ドラッグして矩形を置きます。置いた後は、四隅・辺のハンドルで大きさを、上の丸いハンドルで回転(Shiftを押しながらで15度刻み)を調整できます。',
-  arrow:'始点から終点までドラッグして矢印を置きます。折れ曲がりは、置いた後に矢印の上で右クリック →「点を追加」。',
+  select:'図をクリックで選択。選択後、端点・折れ点をドラッグすると点だけ移動、それ以外をドラッグすると図ごと移動します。図の上で右クリック → 同一番号の図を追加 / 図を削除(線・矢印は点の追加・削除も)。矩形は上の丸いハンドルで回転できます。矢印・線は番号の丸をつかんでも始点を動かせます。',
+  rect:'クリックで標準サイズの矩形を置けます(クリック位置が一点目)。ドラッグすると大きさを指定して置けます。置いた後は、四隅・辺のつまみで大きさを、上の丸いつまみで回転(Shiftで15度刻み)を調整できます。',
+  arrow:'クリックで標準サイズの矢印を置けます(クリック位置が始点)。ドラッグで始点から終点まで指定して置くこともできます。折れ曲がりは、置いた後に矢印の上で右クリック →「点を追加」。',
   point:'クリックした位置に点を置きます。',
   line:'始点から終点までドラッグして線を置きます。角は、置いた後に線の上で右クリック →「点を追加」。'
 };
@@ -611,10 +638,28 @@ function endDraw(){
     const s = d.shape; s.id = nid('s');
     if(s.type === 'rect') normRect(s);
     commitShape(s);
-  } else { ui.draw = null; renderCanvas(); }
+  } else {
+    /* ドラッグせずクリックだけ: クリック位置を一点目(番号の丸がある所)にして標準サイズで置く */
+    const s = defaultShape(d.type, d.start);
+    if(s.type === 'rect') normRect(s);
+    commitShape(s);
+  }
+}
+function defaultShape(type, pt){
+  const p = curPage(), u = unitOf(p), id = nid('s');
+  if(type === 'rect'){
+    const w = 10*u, hh = 6*u;
+    const dx = (pt.x + w > p.w) ? -w : w, dy = (pt.y + hh > p.h) ? -hh : hh;
+    return {id, type, page:p.id, x1:pt.x, y1:pt.y, x2:pt.x+dx, y2:pt.y+dy, text:''};
+  }
+  const L = 9*u, dx = (pt.x + L > p.w) ? -L : L;
+  return {id, type, page:p.id, pts:[[pt.x,pt.y],[pt.x+dx,pt.y]], text:''};
 }
 function beginDrag(kind, s, key, pt){
-  ui.drag = {kind, id:s.id, key, ri:ui.sub, start:pt, orig:JSON.parse(JSON.stringify(s)), snap:snap(), moved:false};
+  const part = partsOf(s)[ui.sub] || s;
+  let off = {x:0, y:0};
+  if(kind === 'handle' && part.pts && part.pts[+key]) off = {x:part.pts[+key][0]-pt.x, y:part.pts[+key][1]-pt.y};
+  ui.drag = {kind, id:s.id, key, ri:ui.sub, start:pt, orig:JSON.parse(JSON.stringify(s)), snap:snap(), moved:false, off};
 }
 function applyDrag(pt, shift){
   const d = ui.drag, s = state.shapes.find(x => x.id === d.id); if(!s) return;
@@ -650,7 +695,7 @@ function applyDrag(pt, shift){
       t.x1 += ox; t.x2 += ox; t.y1 += oy; t.y2 += oy;
     }
   } else {
-    t.pts[+d.key] = [pt.x, pt.y];
+    t.pts[+d.key] = [pt.x + d.off.x, pt.y + d.off.y];
   }
   renderCanvas();
 }
@@ -684,9 +729,16 @@ svg.addEventListener('pointerdown', e => {
     const s = state.shapes.find(x => x.id === g.dataset.id);
     const rEl = e.target.closest('[data-ri]');
     select(g.dataset.id, {sub: rEl ? +rEl.dataset.ri : (g.dataset.id === ui.sel ? ui.sub : 0)});
-    if(s && !ui.view){ svg.setPointerCapture(e.pointerId); beginDrag('body', s, null, pt); }
+    if(s && !ui.view){
+      svg.setPointerCapture(e.pointerId);
+      /* 矢印・線は、番号の丸も先端(始点)として扱う */
+      if(e.target.closest('[data-badge]') && (s.type === 'arrow' || s.type === 'line')) beginDrag('handle', s, '0', pt);
+      else beginDrag('body', s, null, pt);
+    }
   } else if(ui.sel){ select(null); }
 });
+svg.addEventListener('dragstart', e => e.preventDefault());
+svg.addEventListener('selectstart', e => e.preventDefault());
 svg.addEventListener('pointermove', e => {
   if(ui.drag) applyDrag(toImg(e), e.shiftKey);
   else if(ui.draw) moveDraw(toImg(e));
@@ -1112,10 +1164,249 @@ $('opacity').addEventListener('input', e => {
 });
 document.querySelectorAll('.tool').forEach(b => b.onclick = () => setTool(b.dataset.tool));
 
+/* ---- 使い方 ---- */
+const HELP = (function(){
+  const C = {rect:'#E0262D', arrow:'#1B5FD6', point:'#12924F', line:'#E27A00', ui:'#0017C1'};
+  const S = (inner, h) => `<svg viewBox="0 0 640 ${h||300}" xmlns="http://www.w3.org/2000/svg" font-family='${FONT}'>${inner}</svg>`;
+  const T = (x, y, t, size, fill, anchor, wt) => `<text x="${x}" y="${y}" dy=".35em" font-size="${size||12}" fill="${fill||'#333'}" text-anchor="${anchor||'start'}" font-weight="${wt||400}">${t}</text>`;
+  const bdg = (x, y, n, c) => `<circle cx="${x}" cy="${y}" r="13" fill="${c}" stroke="#fff" stroke-width="3"/>` + T(x, y, n, 15, '#fff', 'middle', 700);
+  const mk = (x, y, n) => `<circle cx="${x}" cy="${y}" r="10" fill="#222" stroke="#fff" stroke-width="2"/>` + T(x, y, n, 12, '#fff', 'middle', 700);
+  const rct = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}" fill-opacity=".35" stroke="${c}" stroke-width="3"/>`;
+  const dot = (x, y, c) => `<circle cx="${x}" cy="${y}" r="12" fill="${c}" fill-opacity=".25" stroke="${c}" stroke-width="3"/><circle cx="${x}" cy="${y}" r="3.5" fill="${c}"/>`;
+  const arw = (pts, c) => {
+    const n = pts.length, a = pts[n-2], b = pts[n-1];
+    let dx = b[0]-a[0], dy = b[1]-a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    const L = 16, HW = 7, bx = b[0]-dx*L, by = b[1]-dy*L;
+    const q = pts.slice(0, n-1).concat([[bx+dx*2, by+dy*2]]);
+    return `<polyline points="${q.map(p => p.join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="4" stroke-linejoin="round" opacity=".92"/>` +
+      `<polygon points="${b[0]},${b[1]} ${f(bx-dy*HW)},${f(by+dx*HW)} ${f(bx+dy*HW)},${f(by-dx*HW)}" fill="${c}"/>`;
+  };
+  const hnd = (x, y) => `<rect x="${x-5.5}" y="${y-5.5}" width="11" height="11" rx="2.2" fill="#fff" stroke="${C.ui}" stroke-width="1.8"/>`;
+  const cur = (x, y) => `<path d="M${x} ${y}v17l4.5-4l3 7l3-1.3l-3-6.8h6z" fill="#fff" stroke="#222" stroke-width="1.3" stroke-linejoin="round"/>`;
+  const pill = (x, y, w, t, col) => `<rect x="${x}" y="${y}" width="${w}" height="24" rx="12" fill="${col||'#222'}"/>` + T(x + w/2, y + 12, t, 12, '#fff', 'middle', 700);
+  const key = (x, y, t, w) => `<rect x="${x}" y="${y+2}" width="${w}" height="26" rx="5" fill="#b9bec6"/><rect x="${x}" y="${y}" width="${w}" height="26" rx="5" fill="#fff" stroke="#9aa0a8"/>` + T(x + w/2, y + 13, t, 12.5, '#222', 'middle', 700);
+  const btn = (x, y, w, t, o) => { o = o || {}; return `<rect x="${x}" y="${y}" width="${w}" height="26" rx="6" fill="${o.fill||'#fff'}" stroke="${o.stroke||'#c4c9d2'}"/>` + T(x + w/2, y + 13, t, 11.5, o.color||'#222', 'middle', o.fill ? 700 : 400); };
+  const shot = (x, y, w, h) => {
+    let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="#fff" stroke="#c9ced6"/><path d="M${x} ${y+20}V${y+6}a6 6 0 0 1 6-6H${x+w-6}a6 6 0 0 1 6 6V${y+20}z" fill="#e6e9ee"/>` +
+      [0,1,2].map(i => `<circle cx="${x+10+i*10}" cy="${y+10}" r="3" fill="#c0c5cc"/>`).join('');
+    const rows = Math.max(2, Math.floor((h-46)/20));
+    for(let i = 0; i < rows; i++){
+      const ww = Math.min((w-30)*(0.45 + ((i*37)%50)/100), w-28);
+      s += `<rect x="${x+14}" y="${y+34+i*20}" width="${f(ww)}" height="8" rx="4" fill="#dfe3e9"/>`;
+    }
+    return s + `<rect x="${x+w-84}" y="${y+h-34}" width="68" height="20" rx="4" fill="#d7dcf8"/>`;
+  };
+  const file = (x, y, label, col) => `<path d="M${x} ${y}h22l10 10v30h-32z" fill="#fff" stroke="#6b7280" stroke-width="1.6"/><path d="M${x+22} ${y}v10h10" fill="none" stroke="#6b7280" stroke-width="1.6"/>` + T(x+16, y+28, label, 10, col||'#333', 'middle', 700);
+
+  /* 手順1: 画像を用意する */
+  const s1 = () => {
+    let s = '';
+    [[15, 'Ctrl+V で貼り付け'], [225, 'ファイルをドロップ'], [435, 'ファイルを選ぶ']].forEach(([x, t]) => {
+      s += `<rect x="${x}" y="14" width="190" height="272" rx="10" fill="#fff" stroke="#c9ced6"/>` + T(x + 95, 232, t, 14, '#222', 'middle', 700);
+    });
+    s += shot(35, 34, 150, 92) + key(48, 148, 'Ctrl', 50) + T(110, 161, '+', 16, '#555', 'middle') + key(124, 148, 'V', 34) +
+         T(110, 194, 'スクリーンショットや', 11.5, '#555', 'middle') + T(110, 212, 'コピーした画像を貼ります', 11.5, '#555', 'middle');
+    s += file(305, 34, 'PNG', C.ui) + `<path d="M321 82v16m-6-6l6 6l6-6" stroke="${C.ui}" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>` +
+         `<rect x="245" y="108" width="150" height="58" rx="8" fill="#eef1ff" stroke="${C.ui}" stroke-dasharray="6 5"/>` + T(320, 137, 'ここにドロップ', 12.5, C.ui, 'middle', 700) +
+         T(320, 194, 'ファイルをウィンドウへ', 11.5, '#555', 'middle') + T(320, 212, 'ドラッグして離します', 11.5, '#555', 'middle');
+    s += btn(470, 76, 120, 'ファイルを選ぶ', {fill:C.ui, stroke:C.ui, color:'#fff'}) + cur(560, 94) +
+         T(530, 150, '複数枚・PDFもOK', 12, '#333', 'middle', 700) + T(530, 194, 'PDFは取り込むページを', 11.5, '#555', 'middle') + T(530, 212, '選べます', 11.5, '#555', 'middle');
+    return S(s, 300);
+  };
+
+  /* 手順2: 図形を置く */
+  const s2 = () => {
+    let s = '';
+    [['選択', '#222'], ['矩形', C.rect], ['矢印', C.arrow], ['点', C.point], ['線', C.line]].forEach(([t, c], i) => {
+      const x = 20 + i*92, on = (i === 1);
+      s += `<rect x="${x}" y="10" width="84" height="30" rx="6" fill="${on ? C.ui : '#fff'}" stroke="${on ? C.ui : '#c4c9d2'}"/>` + T(x + 42, 25, t, 13, on ? '#fff' : c, 'middle', 700);
+    });
+    s += T(490, 25, '← 置きたい図形を選ぶ', 12.5, '#555');
+    s += shot(20, 54, 295, 202) + shot(325, 54, 295, 202);
+    s += `<path d="M62 98L172 170" stroke="#555" stroke-width="1.8" stroke-dasharray="4 4"/>` + rct(62, 98, 110, 72, C.rect) + bdg(72, 90, 1, C.rect) + `<circle cx="62" cy="98" r="3.5" fill="#222"/>` + cur(172, 170);
+    s += `<circle cx="352" cy="98" r="15" fill="none" stroke="#555" stroke-width="1.6" stroke-dasharray="3 3"/>` + rct(352, 98, 50, 30, C.rect) + bdg(362, 90, 1, C.rect) +
+         arw([[352, 200], [402, 200]], C.arrow) + bdg(334, 200, 2, C.arrow) + cur(352, 98);
+    s += pill(20, 266, 295, 'ドラッグ: 始点〜終点で大きさを決める') + pill(325, 266, 295, 'クリックだけ: 打った位置が一点目の標準サイズ');
+    return S(s, 300);
+  };
+
+  /* 手順3: 選択して動かす・直す */
+  const s3 = () => {
+    let s = shot(20, 14, 420, 272);
+    s += rct(60, 66, 170, 96, C.rect) + `<path d="M145 66V42" stroke="${C.ui}" stroke-width="1.8"/><circle cx="145" cy="36" r="6.5" fill="#fff" stroke="${C.ui}" stroke-width="1.8"/>`;
+    [[60, 66], [145, 66], [230, 66], [230, 114], [230, 162], [145, 162], [60, 162], [60, 114]].forEach(p => s += hnd(p[0], p[1]));
+    s += bdg(68, 58, 1, C.rect);
+    const pts = [[250, 250], [300, 190], [350, 226], [410, 150]];
+    s += arw(pts, C.arrow) + pts.map(p => hnd(p[0], p[1])).join('') + bdg(240, 262, 2, C.arrow);
+    s += mk(246, 52, 1) + mk(172, 34, 2) + mk(368, 240, 3) + mk(214, 276, 4) + mk(145, 114, 5);
+    [['四隅・辺のつまみ', '大きさを変える'], ['上の丸いつまみ', '回転(Shiftで15°刻み)'], ['先端・折れ点', 'ドラッグでその点だけ移動'],
+     ['矢印・線の番号の丸', 'つかんで始点を動かせる'], ['図の中', 'ドラッグで図ごと移動']].forEach(([a, b], i) => {
+      const y = 34 + i*52;
+      s += mk(468, y + 8, i + 1) + T(486, y, a, 12.5, '#222', 'start', 700) + T(486, y + 18, b, 11.5, '#555', 'start');
+    });
+    return S(s, 300);
+  };
+
+  /* 手順4: 右クリック */
+  const s4 = () => {
+    let s = shot(20, 14, 360, 272);
+    const pts = [[50, 240], [95, 185], [140, 215], [190, 150]];
+    s += arw(pts, C.arrow) + bdg(40, 252, 1, C.arrow) + cur(117, 199);
+    s += `<rect x="133" y="204" width="20" height="28" rx="9" fill="#fff" stroke="#555"/><path d="M143 204h1a9 9 0 0 1 9 9v3h-10z" fill="${C.ui}"/><path d="M143 204v12" stroke="#555"/>`;
+    s += `<rect x="205" y="110" width="185" height="136" rx="8" fill="#fff" stroke="#c4c9d2"/>` + T(216, 124, '1番 矢印', 11, '#6b7280') +
+         `<rect x="210" y="158" width="175" height="26" rx="5" fill="#eef1ff"/>`;
+    [['同一番号矢印を追加', '#222'], ['点を追加', '#222'], ['点を削除', '#222'], ['図を削除', '#c00']].forEach(([t, c], i) => s += T(218, 145 + i*26, t, 12.5, c, 'start'));
+    s += mk(197, 145, 1) + mk(197, 171, 2) + mk(197, 223, 3);
+    [['同一番号を追加', '同じ番号で2か所以上を指せる'], ['点を追加', '矢印・線を折れ曲がらせる'], ['図を削除', '後ろの番号は自動で詰まる']].forEach(([a, b], i) => {
+      const y = 50 + i*60;
+      s += mk(420, y + 8, i + 1) + T(438, y, a, 12.5, '#222', 'start', 700) + T(438, y + 18, b, 11.5, '#555', 'start');
+    });
+    s += T(412, 232, '図以外の場所で右クリックすると', 11, '#6b7280') + T(412, 248, '「クリップボードから貼り付け」', 11, '#6b7280');
+    return S(s, 300);
+  };
+
+  /* 手順5: 指示を書く */
+  const s5 = () => {
+    let s = shot(20, 14, 360, 272);
+    s += rct(50, 56, 120, 66, C.rect) + bdg(58, 48, 1, C.rect) + arw([[70, 236], [190, 170]], C.arrow) + bdg(56, 244, 2, C.arrow) + dot(290, 100, C.point) + bdg(318, 72, 3, C.point);
+    [[C.rect, '矩形', 'ここのタイトルを赤字に変更'], [C.arrow, '矢印', 'この矢印の先へ移動してください'], [C.point, '点', 'この位置にアイコンを追加']].forEach(([c, t, m], i) => {
+      const y = 14 + i*94;
+      s += `<rect x="395" y="${y}" width="235" height="84" rx="8" fill="#fff" stroke="${i === 0 ? C.ui : '#c9ced6'}" stroke-width="${i === 0 ? 2 : 1}"/>` + bdg(418, y + 20, i + 1, c) + T(440, y + 20, t, 12.5, '#222', 'start', 700) +
+           `<rect x="405" y="${y+38}" width="215" height="36" rx="5" fill="#fff" stroke="#c4c9d2"/>` + T(413, y + 56, m, 11.5, '#333', 'start');
+    });
+    return S(s, 300);
+  };
+
+  /* 手順6: 保存・出力 */
+  const s6 = () => {
+    let s = `<rect x="2" y="8" width="636" height="40" rx="6" fill="#fff" stroke="#d9dde3"/>`;
+    s += btn(8, 15, 120, '保存したHTMLを開く') + btn(134, 15, 104, '閲覧モードにする') + btn(244, 15, 84, 'HTMLで保存', {fill:C.ui, stroke:C.ui, color:'#fff'}) +
+         btn(334, 15, 128, 'Claude用zipで出力') + btn(462, 15, 26, '＞') + btn(494, 15, 62, 'リセット', {stroke:'#e3b4b0', color:'#b3261e'}) + btn(562, 15, 56, '使い方');
+    s += `<rect x="236" y="11" width="100" height="34" rx="9" fill="none" stroke="#E27A00" stroke-width="2" stroke-dasharray="4 3"/>` +
+         `<rect x="328" y="11" width="168" height="34" rx="9" fill="none" stroke="#E27A00" stroke-width="2" stroke-dasharray="4 3"/>`;
+    s += `<path d="M286 50V92M412 50V92M475 50L520 92" stroke="#E27A00" stroke-width="1.6" fill="none" stroke-dasharray="3 3"/>`;
+    const card = (x, w, title, l1, l2, icons) => `<rect x="${x}" y="96" width="${w}" height="190" rx="10" fill="#fff" stroke="#c9ced6"/>` + icons +
+      T(x + w/2, 190, title, 13.5, '#222', 'middle', 700) + T(x + w/2, 218, l1, 11.5, '#555', 'middle') + T(x + w/2, 236, l2, 11.5, '#555', 'middle');
+    s += card(10, 200, 'HTMLで保存', '画像・図形・指示を1ファイルに', '開き直して再編集できます', file(104, 120, 'HTML', C.ui));
+    s += card(220, 200, 'Claude用zipで出力', '注釈入りPNG と 指示のmd を', 'まとめて、Claudeへそのまま渡せます', file(300, 120, 'ZIP', '#7a4d00'));
+    s += card(430, 200, '＞ のメニュー', 'pngで画像のみ出力', 'mdで説明文のみ出力', file(468, 120, 'PNG', C.rect) + file(530, 120, 'MD', C.point));
+    return S(s, 300);
+  };
+
+  /* 手順7: 閲覧・表示調整・リセット */
+  const s7 = () => {
+    let s = `<rect x="6" y="8" width="628" height="48" rx="6" fill="#fafbfc" stroke="#d9dde3"/>`;
+    s += btn(16, 14, 30, '↶') + btn(52, 14, 30, '↷') + T(16, 47, '元に戻す/やり直す', 10.5, '#6b7280');
+    s += T(110, 27, '濃さ', 12, '#555') + `<path d="M140 27h120" stroke="#c4c9d2" stroke-width="4" stroke-linecap="round"/><path d="M140 27h70" stroke="${C.ui}" stroke-width="4" stroke-linecap="round"/><circle cx="210" cy="27" r="7" fill="${C.ui}"/>` + T(270, 27, '60%', 11.5, '#555') + T(110, 47, '図の濃さ(下の画像が透ける度合い)', 10.5, '#6b7280');
+    s += btn(380, 14, 28, '−') + T(436, 27, '100%', 11.5, '#555', 'middle') + btn(466, 14, 28, '＋') + btn(500, 14, 100, '幅に合わせる') + T(380, 47, '拡大・縮小', 10.5, '#6b7280');
+    // 閲覧モード
+    s += `<rect x="10" y="68" width="305" height="218" rx="10" fill="#fff" stroke="#c9ced6"/>` + T(24, 86, '閲覧モード', 13.5, '#222', 'start', 700) + pill(110, 75, 80, '閲覧モード', '#6b7280');
+    s += shot(22, 100, 175, 128) + rct(40, 130, 70, 40, C.rect) + `<rect x="40" y="130" width="70" height="40" fill="none" stroke="#fff" stroke-width="7" stroke-opacity=".85"/>` + rct(40, 130, 70, 40, C.rect) + bdg(48, 122, 1, C.rect) +
+         arw([[52, 210], [140, 175]], C.arrow) + bdg(40, 216, 2, C.arrow);
+    s += `<rect x="205" y="100" width="100" height="56" rx="6" fill="#eef1ff" stroke="${C.ui}" stroke-width="2"/>` + bdg(223, 116, 1, C.rect) + `<rect x="213" y="132" width="84" height="16" rx="4" fill="#dfe3e9"/>` +
+         `<rect x="205" y="164" width="100" height="56" rx="6" fill="#fff" stroke="#c9ced6"/>` + bdg(223, 180, 2, C.arrow) + `<rect x="213" y="196" width="84" height="16" rx="4" fill="#dfe3e9"/>`;
+    s += T(24, 250, '図や指示欄をクリックすると、', 11.5, '#555') + T(24, 268, '対応する番号が光ります。修正は「編集モードにする」', 11.5, '#555');
+    // リセット
+    s += `<rect x="325" y="68" width="305" height="218" rx="10" fill="#fff" stroke="#c9ced6"/>` + T(339, 86, 'リセット', 13.5, '#222', 'start', 700) + btn(420, 73, 62, 'リセット', {stroke:'#e3b4b0', color:'#b3261e'});
+    s += `<rect x="345" y="104" width="265" height="120" rx="10" fill="#fff" stroke="#c4c9d2"/><rect x="345" y="104" width="265" height="120" rx="10" fill="rgba(0,0,0,.04)"/>` + T(360, 126, 'リセットしますか?', 14, '#222', 'start', 700) +
+         T(360, 152, '保存しないと画像と指示内容が消えます。', 11.5, '#1a1a1c') + btn(446, 184, 70, 'キャンセル') + btn(522, 184, 80, 'リセットする', {fill:'#b3261e', stroke:'#b3261e', color:'#fff'});
+    s += T(339, 250, '最初の状態に戻します。確認が出ます。', 11.5, '#555') + T(339, 268, '必要なら先に「HTMLで保存」しておきます', 11.5, '#555');
+    return S(s, 300);
+  };
+
+  /* 手順8: ショートカット */
+  const s8 = () => {
+    const col = (x, rows) => rows.map(([ks, label], i) => {
+      let cx = x, out = '';
+      ks.forEach((k, j) => { const w = Math.max(30, 16 + [...k].reduce((a, c) => a + (c.charCodeAt(0) > 255 ? 13 : 9), 0)); out += (j ? T(cx + 2, i*40 + 31, '+', 13, '#555', 'start') : '') ; cx += j ? 14 : 0; out += key(cx, i*40 + 18, k, w); cx += w + 6; });
+      return out + T(x + 150, i*40 + 31, label, 12.5, '#222', 'start');
+    }).join('');
+    let s = col(16, [[['V'], '選択'], [['R'], '矩形'], [['A'], '矢印'], [['P'], '点'], [['L'], '線'], [['Delete'], '選んだ図を削除'], [['Esc'], '選択を外す・中止']]);
+    s += col(336, [[['Ctrl', 'Z'], '元に戻す'], [['Ctrl', 'Y'], 'やり直す'], [['Ctrl', 'V'], '画像を貼り付け'], [['Ctrl', 'ホイール'], '拡大・縮小'], [['Shift', '回転'], '15°刻みで回転'], [['右クリック'], '図のメニュー']]);
+    return S(s, 300);
+  };
+
+  const STEPS = [
+    {t:'画像を用意する', fig:s1, html:`<p>最初に、指示を書き込みたい <b>画像・PDF・スクリーンショット</b> を用意します。</p>
+      <ul><li><b>Ctrl+V</b> で貼り付ける(スクリーンショットや、コピーした画像)</li><li>ファイルを画面へ <b>ドロップ</b> する</li><li>「<b>ファイルを選ぶ</b>」ボタンから選ぶ(PDFは取り込むページを選べます)</li>
+      <li>図以外の場所で右クリック →「クリップボードから貼り付け」</li><li>上のタブの「＋ 画像/PDFを追加」で、2枚目以降も追加できます</li></ul>`},
+    {t:'図形を置く', fig:s2, html:`<p>ツールバー(または V / R / A / P / L キー)で図形を選び、画像の上で操作します。</p>
+      <ul><li><b>ドラッグ</b>: 始点から終点まで指定して置きます(矩形は対角、矢印・線は始点と終点)</li>
+      <li><b>クリックだけ</b>: クリックした位置が一点目(番号の丸がある所)になるように、標準サイズで置きます。矩形は画像の長辺の約10%×6%、矢印・線は約9%の長さで右向きです。画面の端では、はみ出さない向きに置きます</li>
+      <li><b>点</b>はクリックだけで置きます</li><li>番号は置いた順の通し番号です(図形の種類や画像をまたいで続きます)</li>
+      <li>置くと自動で選択され、右の指示欄にカーソルが入ります。置いた後はツールが「選択」に戻ります</li></ul>`},
+    {t:'選択して動かす・直す', fig:s3, html:`<p>図をクリックすると選択され、つまみが表示されます。</p>
+      <ul><li><b>矩形</b>: 四隅・辺のつまみで大きさ、上の丸いつまみで回転(Shiftを押しながらで15°刻み)</li>
+      <li><b>矢印・線</b>: 先端・折れ点のつまみをドラッグすると、その点だけ動きます。<b>番号の丸</b>をつかんでも始点を動かせます</li>
+      <li>つまみ以外(図の中)をドラッグすると、図ごと移動します</li><li>間違えたら Ctrl+Z で元に戻せます</li></ul>`},
+    {t:'右クリックで増やす・折る・消す', fig:s4, html:`<p>図の上で右クリックすると、メニューが開きます。</p>
+      <ul><li><b>同一番号の図を追加</b>: 離れた複数の場所を、同じ番号の指示でまとめて指せます(矩形・矢印・点・線すべて)</li>
+      <li><b>点を追加</b>(矢印・線): クリックした位置に折れ点を足して、折れ曲がらせます</li><li><b>点を削除</b>: 折れ点の上で右クリックしたときに出ます</li>
+      <li><b>この図だけ削除</b>: 同一番号で増やした図の1つだけを消します</li><li><b>図を削除</b>: 後ろの番号は自動で詰まります</li></ul>`},
+    {t:'指示を書く', fig:s5, html:`<p>画面の右側に、番号ごとの <b>指示欄</b> が自動で増えます。</p>
+      <ul><li>各欄に、その図への指示を文章で書きます</li><li>図をクリックすると対応する指示欄が、指示欄をクリックすると対応する図が選ばれます</li>
+      <li>図は半透明なので、元の画像が隠れません。濃さは上のスライダーで変えられます</li></ul>`},
+    {t:'保存・出力する', fig:s6, html:`<p>用途に合わせて、3通りの出力があります。</p>
+      <ul><li><b>HTMLで保存</b>: 画像・図形・指示を1つのHTMLに埋め込みます。「保存したHTMLを開く」で読み込んで、いつでも再編集できます</li>
+      <li><b>Claude用zipで出力</b>: 注釈入りPNGと指示テキスト(instructions.md)をZIPにまとめます。Claudeに渡すときはこれです</li>
+      <li><b>＞ のメニュー</b>: 「pngで画像のみ出力」「mdで説明文のみ出力」</li>
+      <li>「PDF読み込み機能も同梱」をオフにすると、保存するHTMLが軽くなります</li></ul>`},
+    {t:'閲覧モード・表示・リセット', fig:s7, html:`<p>見るだけのときや、表示の調整、やり直しのための機能です。</p>
+      <ul><li><b>閲覧モード</b>: 誤って動かさないための表示専用の状態です。図や指示欄をクリックすると番号が光ります。直すときは「編集モードにする」</li>
+      <li><b>濃さ</b>: 図の濃さ。<b>拡大・縮小</b>: − ＋ ボタン、または Ctrl+ホイール。「幅に合わせる」で元に戻ります</li>
+      <li><b>元に戻す/やり直す</b>: 図形の操作が対象です(上限100回)</li>
+      <li><b>リセット</b>: 画像と指示をすべて消して最初の状態に戻します。確認が出ます。必要なら先にHTMLで保存してください</li></ul>`},
+    {t:'ショートカット一覧', fig:s8, html:`<p>よく使うキー操作です。文字入力中(指示欄を編集中)は、図形のキー操作は働きません。</p>
+      <ul><li>図形ツール: <b>V</b> 選択 / <b>R</b> 矩形 / <b>A</b> 矢印 / <b>P</b> 点 / <b>L</b> 線</li><li><b>Delete</b>(Backspace)で選んだ図を削除、<b>Esc</b>で選択解除・描画の中止</li>
+      <li><b>Ctrl+Z</b> 元に戻す / <b>Ctrl+Y</b>(Ctrl+Shift+Z)やり直す / <b>Ctrl+V</b> 貼り付け / <b>Ctrl+ホイール</b> 拡大・縮小</li></ul>`}
+  ];
+
+  let bgEl = null, idx = 0;
+  function build(){
+    bgEl = document.createElement('div'); bgEl.className = 'helpBg'; bgEl.hidden = true;
+    bgEl.innerHTML = `<div class="help" role="dialog" aria-label="使い方">
+      <div class="helpHead"><b>使い方</b><span id="helpPos"></span><button class="btn" id="helpClose">閉じる</button></div>
+      <div class="helpBody"><nav id="helpNav"></nav><section id="helpMain"><div id="helpFig"></div><div id="helpText"></div></section></div>
+      <div class="helpFoot"><button class="btn" id="helpPrev">← 前へ</button><button class="btn primary" id="helpNext">次へ →</button></div></div>`;
+    document.body.appendChild(bgEl);
+    const nav = bgEl.querySelector('#helpNav');
+    STEPS.forEach((st, i) => {
+      const b = document.createElement('button'); b.innerHTML = `<span class="no">${i+1}</span>${st.t}`;
+      b.onclick = () => show(i); nav.appendChild(b);
+    });
+    bgEl.querySelector('#helpClose').onclick = close;
+    bgEl.querySelector('#helpPrev').onclick = () => show(idx - 1);
+    bgEl.querySelector('#helpNext').onclick = () => idx >= STEPS.length - 1 ? close() : show(idx + 1);
+    bgEl.addEventListener('pointerdown', e => { if(e.target === bgEl) close(); });
+  }
+  function show(i){
+    idx = Math.max(0, Math.min(STEPS.length - 1, i));
+    const st = STEPS[idx];
+    bgEl.querySelector('#helpFig').innerHTML = st.fig();
+    bgEl.querySelector('#helpText').innerHTML = `<h3>${idx+1}. ${st.t}</h3>` + st.html;
+    bgEl.querySelector('#helpPos').textContent = `${idx+1} / ${STEPS.length}`;
+    bgEl.querySelectorAll('#helpNav button').forEach((b, j) => b.classList.toggle('on', j === idx));
+    bgEl.querySelector('#helpPrev').disabled = idx === 0;
+    bgEl.querySelector('#helpNext').textContent = idx >= STEPS.length - 1 ? '閉じる' : '次へ →';
+    bgEl.querySelector('#helpMain').scrollTop = 0;
+  }
+  function open(){ if(!bgEl) build(); bgEl.hidden = false; show(idx); bgEl.querySelector('#helpNext').focus(); }
+  function close(){ if(bgEl) bgEl.hidden = true; }
+  const isOpen = () => !!bgEl && !bgEl.hidden;
+  document.addEventListener('keydown', e => {
+    if(!isOpen()) return;
+    if(e.key === 'ArrowLeft'){ e.preventDefault(); show(idx - 1); }
+    else if(e.key === 'ArrowRight'){ e.preventDefault(); show(idx + 1); }
+  });
+  $('btnHelp').onclick = open;
+  return {open, close, isOpen, show, STEPS};
+})();
+
 /* ---- キーボード ---- */
 document.addEventListener('keydown', e => {
   const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable;
   if(e.key === 'Escape'){
+    if(HELP.isOpen()){ HELP.close(); return; }
     hideCtx(); if(!zm().hidden){ closeZipMenu(); return; }
     if(!$('modalBg').hidden){ ($('pdfCancel') || $('rstCancel')).click(); return; }
     if(ui.draw){ ui.draw = null; renderCanvas(); return; }
