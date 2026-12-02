@@ -1,0 +1,47 @@
+name: Build exe and attach to release
+
+# リリース(例: V1.0.0)を公開すると、exeをビルドしてそのリリースに添付します。
+# 手動実行(Actionsタブ → Run workflow)では、ビルドの確認用にartifactとして保存するだけです。
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write   # リリースへexeを添付するために必要
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Build exe
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name instructionaltool --icon icon.ico --add-data "instructionaltool.html;." --collect-all webview app.py
+
+      - name: Check exe exists
+        run: |
+          if (!(Test-Path dist/instructionaltool.exe)) { throw "exe was not built" }
+          Get-Item dist/instructionaltool.exe | Format-List Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instructionaltool-exe
+          path: dist/instructionaltool.exe
+
+      - name: Attach exe to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$env:TAG" dist/instructionaltool.exe --clobber
