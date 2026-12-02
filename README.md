@@ -53,4 +53,4 @@ pyinstaller --noconfirm --clean --onefile --windowed --name instructionaltool --
 
 - 「HTMLで保存」で出力したファイルには、貼り付けた画像が丸ごと埋め込まれます。業務資料などを含むファイルを、公開リポジトリやWebに置かないでください。
 - PDF読み込みには [pdf.js](https://github.com/mozilla/pdf.js) (Apache License 2.0, v3.11.174) を同梱しています。ライセンスは `THIRD_PARTY_LICENSE_pdfjs.txt` を参照してください。悪意あるPDF対策として `isEvalSupported: false` を指定しています。
-- アイコンの元データは `icon.svg` です。
+- アイコンの元データは `icon.png`(1024px)です。`icon.ico` はそこから作っています。
