@@ -17,6 +17,7 @@ FILE_TYPES = {
     ".html": "HTMLファイル (*.html)",
     ".zip": "ZIPファイル (*.zip)",
     ".png": "PNG画像 (*.png)",
+    ".md": "Markdownファイル (*.md)",
 }
 
 
@@ -50,6 +51,29 @@ class Api:
         with open(path, "wb") as fh:
             fh.write(data)
         return path
+
+    def save_files(self, files):
+        """フォルダ選択ダイアログを1回だけ開き、複数ファイルをまとめて保存する。
+
+        files: [{"name": ファイル名, "b64": base64データ}, ...]
+        戻り値: 保存先フォルダ。キャンセルされたときは None。
+        既存ファイルは上書きせず、連番を付けて保存する。
+        """
+        window = webview.windows[0]
+        result = window.create_file_dialog(webview.FileDialog.FOLDER)
+        if not result:
+            return None
+        folder = result if isinstance(result, str) else result[0]
+        for fl in files:
+            name = os.path.basename(str(fl.get("name", ""))) or "file"
+            base, ext = os.path.splitext(name)
+            path, n = os.path.join(folder, name), 1
+            while os.path.exists(path):
+                n += 1
+                path = os.path.join(folder, f"{base}_{n}{ext}")
+            with open(path, "wb") as fh:
+                fh.write(base64.b64decode(fl.get("b64", "")))
+        return folder
 
 
 def show_error(message):

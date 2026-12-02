@@ -24,6 +24,17 @@ button{font:inherit;cursor:pointer}
 .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:700}
 .btn.primary:hover{background:var(--primary-d)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+.split{display:inline-flex;position:relative}
+.split .btn:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
+.split .caret{border-top-left-radius:0;border-bottom-left-radius:0;border-left:0;padding:6px 8px}
+.smenu{position:absolute;top:100%;right:0;margin-top:4px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.2);min-width:210px;z-index:50;padding:4px}
+.smenu[hidden]{display:none}
+.smenu button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:6px}
+.smenu button:hover{background:#eef1ff}
+.btn.danger{color:#b3261e;border-color:#e3b4b0}
+.btn.danger:hover{background:#fdecea}
+.btn.dangerfill{background:#b3261e;border-color:#b3261e;color:#fff;font-weight:700}
+.btn.dangerfill:hover{background:#8f1d17}
 .chk{font-size:12px;color:var(--sub);display:flex;align-items:center;gap:4px}
 .toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:6px 14px;background:#fafbfc;border-bottom:1px solid var(--line)}
 .grp{display:flex;align-items:center;gap:4px}
@@ -101,9 +112,15 @@ input[type=range]{width:120px;accent-color:var(--primary)}
     <button class="btn" id="btnMode">閲覧モードにする</button>
     <label class="chk" title="オフにするとファイルが軽くなります(保存したファイルでもPDF以外の編集は全てできます)"><input type="checkbox" id="chkPdf"> PDF読み込み機能も同梱(約1.4MB増)</label>
     <button class="btn primary" id="btnSaveHtml" title="このHTMLファイル自体に画像・図形・指示を埋め込んで保存します。開き直して再編集できます">HTMLで保存</button>
-    <button class="btn" id="btnZip" title="注釈入りPNGと指示テキスト(instructions.md)をZIPにまとめます">Claude用ZIP</button>
-    <button class="btn" id="btnPng" title="表示中のページを注釈入りPNGで保存">PNG</button>
-    <button class="btn" id="btnCopy" title="番号付きの指示文をMarkdownでコピー">指示文コピー</button>
+    <span class="split">
+      <button class="btn" id="btnZip" title="注釈入りPNGと指示テキスト(instructions.md)をZIPにまとめます">Claude用zipで出力</button>
+      <button class="btn caret" id="btnZipMenu" title="ほかの出力方法" aria-haspopup="true" aria-expanded="false">＞</button>
+      <div class="smenu" id="zipMenu" hidden>
+        <button id="mPng">pngで画像のみ出力</button>
+        <button id="mMd">mdで説明文のみ出力</button>
+      </div>
+    </span>
+    <button class="btn danger" id="btnReset" title="画像と指示内容をすべて消して最初の状態に戻します">リセット</button>
   </div>
 </header>
 
@@ -245,8 +262,11 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 const FONT = '"Noto Sans JP","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif';
 function rectNorm(s){ return {x:Math.min(s.x1,s.x2), y:Math.min(s.y1,s.y2), w:Math.abs(s.x2-s.x1), h:Math.abs(s.y2-s.y1)}; }
 function normRect(s){ const r = rectNorm(s); s.x1=r.x; s.y1=r.y; s.x2=r.x+r.w; s.y2=r.y+r.h; }
-/* 矩形は「本体(s自身のx1..y2)」+「同一番号で追加した矩形(s.extra)」の並び */
-const rectsOf = s => [s].concat(s.extra || []);
+/* 各図形は「本体(s自身のジオメトリ)」+「同一番号で追加した同種の図(s.extra)」の並び */
+const partsOf = s => [s].concat(s.extra || []);
+const rectsOf = partsOf;
+const rcenter = o => ({x:(o.x1+o.x2)/2, y:(o.y1+o.y2)/2});
+function rotPt(p, c, a){ const co = Math.cos(a), si = Math.sin(a), dx = p.x-c.x, dy = p.y-c.y; return {x:c.x+dx*co-dy*si, y:c.y+dx*si+dy*co}; }
 function toast(msg, ms){
   const t = $('toast'); t.textContent = msg; t.classList.add('on');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), ms || 2200);
@@ -269,21 +289,21 @@ function redo(){ if(ui.view || !hist.r.length) return; hist.u.push(snap()); rest
 function updateUndoBtns(){ $('btnUndo').disabled = !hist.u.length; $('btnRedo').disabled = !hist.r.length; }
 
 /* ---- 図形の描画(SVG文字列) ---- */
-function shapeMarkup(s, page, screen, selected){
+function partMarkup(s, part, i, page, screen, selected){
   const u = unitOf(page), c = TYPES[s.type].color, sw = u*0.32;
   const hitw = screen ? 16/ui.zoom : 0;
+  const ri = screen ? ` data-ri="${i}"` : '';
   let halo = '', body = '', hit = '';
   if(s.type === 'rect'){
-    rectsOf(s).forEach((rr, i) => {
-      const r = rectNorm(rr);
-      const a = `x="${f(r.x)}" y="${f(r.y)}" width="${f(r.w)}" height="${f(r.h)}"`;
-      if(selected) halo += `<rect ${a} fill="none" stroke="#fff" stroke-width="${f(sw*3)}" stroke-opacity=".9"/>`;
-      body += `<rect ${a} fill="${c}" fill-opacity=".4" stroke="${c}" stroke-width="${f(sw)}"/>`;
-      if(screen) hit += `<rect data-ri="${i}" ${a} fill="transparent" stroke="transparent" stroke-width="${f(Math.max(sw,hitw))}" pointer-events="all"/>`;
-    });
+    const r = rectNorm(part);
+    const a = `x="${f(r.x)}" y="${f(r.y)}" width="${f(r.w)}" height="${f(r.h)}"`;
+    const tr = part.rot ? ` transform="rotate(${f(part.rot)} ${f(r.x + r.w/2)} ${f(r.y + r.h/2)})"` : '';
+    if(selected) halo = `<rect ${a}${tr} fill="none" stroke="#fff" stroke-width="${f(sw*3)}" stroke-opacity=".9"/>`;
+    body = `<rect ${a}${tr} fill="${c}" fill-opacity=".4" stroke="${c}" stroke-width="${f(sw)}"/>`;
+    if(screen) hit = `<rect${ri} ${a}${tr} fill="transparent" stroke="transparent" stroke-width="${f(Math.max(sw,hitw))}" pointer-events="all"/>`;
   } else if(s.type === 'arrow' || s.type === 'line'){
-    const full = s.pts.map(p => f(p[0])+','+f(p[1])).join(' ');
-    let pts = s.pts.map(p => p.slice()), head = '';
+    const full = part.pts.map(p => f(p[0])+','+f(p[1])).join(' ');
+    let pts = part.pts.map(p => p.slice()), head = '';
     if(s.type === 'arrow'){
       const n = pts.length, a = pts[n-2], b = pts[n-1];
       let dx = b[0]-a[0], dy = b[1]-a[1];
@@ -296,47 +316,63 @@ function shapeMarkup(s, page, screen, selected){
     const pstr = pts.map(p => f(p[0])+','+f(p[1])).join(' ');
     body = `<polyline points="${pstr}" fill="none" stroke="${c}" stroke-width="${f(sw)}" stroke-linejoin="round" stroke-linecap="${s.type==='arrow'?'butt':'round'}"/>` + head;
     if(selected) halo = `<polyline points="${full}" fill="none" stroke="#fff" stroke-width="${f(sw*3)}" stroke-linejoin="round" stroke-linecap="round" stroke-opacity=".9"/>`;
-    if(screen) hit = `<polyline points="${full}" fill="none" stroke="transparent" stroke-width="${f(Math.max(sw*2,hitw))}" stroke-linejoin="round" stroke-linecap="round" pointer-events="stroke"/>`;
+    if(screen) hit = `<polyline${ri} points="${full}" fill="none" stroke="transparent" stroke-width="${f(Math.max(sw*2,hitw))}" stroke-linejoin="round" stroke-linecap="round" pointer-events="stroke"/>`;
   } else { // point
     const R = u*1.05;
-    if(selected) halo = `<circle cx="${f(s.x)}" cy="${f(s.y)}" r="${f(R)}" fill="none" stroke="#fff" stroke-width="${f(sw*3)}" stroke-opacity=".9"/>`;
-    body = `<circle cx="${f(s.x)}" cy="${f(s.y)}" r="${f(R)}" fill="${c}" fill-opacity=".25" stroke="${c}" stroke-width="${f(sw)}"/><circle cx="${f(s.x)}" cy="${f(s.y)}" r="${f(u*0.25)}" fill="${c}"/>`;
-    if(screen) hit = `<circle cx="${f(s.x)}" cy="${f(s.y)}" r="${f(Math.max(R,hitw*0.7))}" fill="transparent" pointer-events="all"/>`;
+    if(selected) halo = `<circle cx="${f(part.x)}" cy="${f(part.y)}" r="${f(R)}" fill="none" stroke="#fff" stroke-width="${f(sw*3)}" stroke-opacity=".9"/>`;
+    body = `<circle cx="${f(part.x)}" cy="${f(part.y)}" r="${f(R)}" fill="${c}" fill-opacity=".25" stroke="${c}" stroke-width="${f(sw)}"/><circle cx="${f(part.x)}" cy="${f(part.y)}" r="${f(u*0.25)}" fill="${c}"/>`;
+    if(screen) hit = `<circle${ri} cx="${f(part.x)}" cy="${f(part.y)}" r="${f(Math.max(R,hitw*0.7))}" fill="transparent" pointer-events="all"/>`;
   }
+  return {halo, body, hit};
+}
+function shapeMarkup(s, page, screen, selected){
+  let halo = '', body = '', hit = '';
+  partsOf(s).forEach((part, i) => {
+    const m = partMarkup(s, part, i, page, screen, selected);
+    halo += m.halo; body += m.body; hit += m.hit;
+  });
   const idAttr = screen ? ` data-id="${s.id}"` : '';
   return `<g${idAttr}>${halo}<g opacity="${state.opacity}" pointer-events="none">${body}</g>${hit}</g>`;
 }
 function badgeMarkup(s, page, screen, numOverride){
-  if(s.type === 'rect') return rectsOf(s).map((rr, i) => badgeOne(s, rr, i, page, screen, numOverride)).join('');
-  return badgeOne(s, s, 0, page, screen, numOverride);
+  return partsOf(s).map((part, i) => badgeOne(s, part, i, page, screen, numOverride)).join('');
 }
-function badgeOne(s, rr, ri, page, screen, numOverride){
+function badgeOne(s, part, ri, page, screen, numOverride){
   const u = unitOf(page), r = u*0.95, c = TYPES[s.type].color;
   let cx, cy;
-  if(s.type === 'rect'){ const R = rectNorm(rr); cx = R.x + r; cy = R.y - r; }
-  else if(s.type === 'point'){ cx = s.x + r*1.9; cy = s.y - r*1.9; }
+  if(s.type === 'rect'){
+    const R = rectNorm(part);
+    const q = rotPt({x:R.x + r, y:R.y - r}, {x:R.x + R.w/2, y:R.y + R.h/2}, (part.rot||0)*Math.PI/180);
+    cx = q.x; cy = q.y;
+  } else if(s.type === 'point'){ cx = part.x + r*1.9; cy = part.y - r*1.9; }
   else {
-    const a = s.pts[0], b = s.pts[1];
+    const a = part.pts[0], b = part.pts[1];
     let dx = a[0]-b[0], dy = a[1]-b[1]; const l = Math.hypot(dx,dy) || 1;
     cx = a[0] + dx/l*r*1.25; cy = a[1] + dy/l*r*1.25;
   }
   cx = Math.min(Math.max(cx, r), page.w - r); cy = Math.min(Math.max(cy, r), page.h - r);
   const n = numOverride || numOf(s);
   const fs = u*(n<10 ? 1.15 : n<100 ? 0.95 : 0.75);
-  const idAttr = screen ? ` data-id="${s.id}"` + (s.type === 'rect' ? ` data-ri="${ri}"` : '') : '';
+  const idAttr = screen ? ` data-id="${s.id}" data-ri="${ri}"` : '';
   return `<g${idAttr}><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="${c}" stroke="#fff" stroke-width="${f(u*0.18)}"/>` +
          `<text x="${f(cx)}" y="${f(cy)}" dy=".35em" text-anchor="middle" font-size="${f(fs)}" font-weight="700" fill="#fff" font-family='${FONT}' pointer-events="none">${n}</text></g>`;
 }
 const CURSORS = {nw:'nwse-resize',se:'nwse-resize',ne:'nesw-resize',sw:'nesw-resize',n:'ns-resize',s:'ns-resize',e:'ew-resize',w:'ew-resize'};
 function handlesMarkup(s){
   const z = ui.zoom, size = 10/z, hs = [];
+  const part = partsOf(s)[ui.sub] || s;
+  let extra = '';
   if(s.type === 'rect'){
-    const R = rectNorm(rectsOf(s)[ui.sub] || s), x = R.x, y = R.y, w = R.w, h = R.h;
-    hs.push(['nw',x,y],['n',x+w/2,y],['ne',x+w,y],['e',x+w,y+h/2],['se',x+w,y+h],['s',x+w/2,y+h],['sw',x,y+h],['w',x,y+h/2]);
+    const R = rectNorm(part), c0 = {x:R.x + R.w/2, y:R.y + R.h/2}, th = (part.rot||0)*Math.PI/180;
+    [['nw',R.x,R.y],['n',R.x+R.w/2,R.y],['ne',R.x+R.w,R.y],['e',R.x+R.w,R.y+R.h/2],['se',R.x+R.w,R.y+R.h],['s',R.x+R.w/2,R.y+R.h],['sw',R.x,R.y+R.h],['w',R.x,R.y+R.h/2]]
+      .forEach(([k,x,y]) => { const q = rotPt({x,y}, c0, th); hs.push([k,q.x,q.y]); });
+    const top = rotPt({x:c0.x, y:R.y}, c0, th), rh = rotPt({x:c0.x, y:R.y - 30/z}, c0, th);
+    extra = `<line x1="${f(top.x)}" y1="${f(top.y)}" x2="${f(rh.x)}" y2="${f(rh.y)}" stroke="#0017C1" stroke-width="${f(1.6/z)}" pointer-events="none"/>` +
+            `<circle data-h="rot" cx="${f(rh.x)}" cy="${f(rh.y)}" r="${f(6.5/z)}" fill="#fff" stroke="#0017C1" stroke-width="${f(1.6/z)}" style="cursor:grab"/>`;
   } else if(s.type === 'arrow' || s.type === 'line'){
-    s.pts.forEach((p,i) => hs.push([String(i),p[0],p[1]]));
+    part.pts.forEach((p,i) => hs.push([String(i),p[0],p[1]]));
   }
-  return hs.map(([k,x,y]) =>
+  return extra + hs.map(([k,x,y]) =>
     `<rect data-h="${k}" x="${f(x-size/2)}" y="${f(y-size/2)}" width="${f(size)}" height="${f(size)}" rx="${f(size*0.2)}" fill="#fff" stroke="#0017C1" stroke-width="${f(1.6/z)}" style="cursor:${CURSORS[k]||'crosshair'}"/>`
   ).join('');
 }
@@ -422,7 +458,7 @@ function renderPanel(){
     const pg = state.pages.find(p => p.id === s.page);
     const card = document.createElement('div'); card.className = 'card'; card.dataset.id = s.id;
     const head = document.createElement('div'); head.className = 'cardHead';
-    head.innerHTML = `<span class="badge" style="background:${T.color}">${i+1}</span><span class="ctype">${T.label}${s.type === 'rect' && (s.extra||[]).length ? ' ×' + (1 + s.extra.length) : ''}</span><span class="cpage">${esc(pg ? pg.name : '')}</span>`;
+    head.innerHTML = `<span class="badge" style="background:${T.color}">${i+1}</span><span class="ctype">${T.label}${(s.extra||[]).length ? ' ×' + (1 + s.extra.length) : ''}</span><span class="cpage">${esc(pg ? pg.name : '')}</span>`;
     const del = document.createElement('button'); del.className = 'del editOnly'; del.textContent = '×'; del.title = 'この図を削除';
     del.onclick = ev => { ev.stopPropagation(); deleteShape(s.id); };
     head.appendChild(del);
@@ -445,8 +481,8 @@ function updateSel(opt){
   }
 }
 const HINTS = {
-  select:'図をクリックで選択。選択後、端点・折れ点をドラッグすると点だけ移動、それ以外をドラッグすると図ごと移動します。線や矢印の上で右クリック → 点を追加 / 図を削除。矩形の上で右クリック → 同一番号矩形を追加。',
-  rect:'ドラッグして矩形を置きます。置いた後は四隅・辺のハンドルで大きさを調整できます。同じ番号の矩形を増やすには、矩形の上で右クリック →「同一番号矩形を追加」。',
+  select:'図をクリックで選択。選択後、端点・折れ点をドラッグすると点だけ移動、それ以外をドラッグすると図ごと移動します。図の上で右クリック → 同一番号の図を追加 / 図を削除(線・矢印は点の追加・削除も)。矩形は上の丸いハンドルで回転できます。',
+  rect:'ドラッグして矩形を置きます。置いた後は、四隅・辺のハンドルで大きさを、上の丸いハンドルで回転(Shiftを押しながらで15度刻み)を調整できます。',
   arrow:'始点から終点までドラッグして矢印を置きます。折れ曲がりは、置いた後に矢印の上で右クリック →「点を追加」。',
   point:'クリックした位置に点を置きます。',
   line:'始点から終点までドラッグして線を置きます。角は、置いた後に線の上で右クリック →「点を追加」。'
@@ -465,7 +501,7 @@ function updateButtons(){
   $('btnMode').disabled = !state.pages.length;
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === ui.tool));
   const has = state.pages.length > 0;
-  ['btnSaveHtml','btnZip','btnPng','btnCopy'].forEach(id => $(id).disabled = !has);
+  ['btnSaveHtml','btnZip','btnZipMenu','mPng','mMd'].forEach(id => $(id).disabled = !has);
   const hasPdf = !!document.getElementById('pdfjs-main');
   $('chkPdf').disabled = !hasPdf;
   if(!hasPdf) $('chkPdf').checked = false;
@@ -504,20 +540,40 @@ function commitShape(shape){
   const card = document.querySelector(`#cards .card[data-id="${shape.id}"]`);
   if(card){ ensureCardRoom(card, false); const ta = card.querySelector('textarea'); if(ta) ta.focus({preventScroll:true}); }
 }
-function addRect(s, ri, pt){
-  const p = curPage(), base = rectNorm(rectsOf(s)[ri] || s);
-  const x = Math.max(0, Math.min(pt.x - base.w/2, p.w - base.w));
-  const y = Math.max(0, Math.min(pt.y - base.h/2, p.h - base.h));
-  pushSnap(snap());
-  (s.extra = s.extra || []).push({x1:x, y1:y, x2:x+base.w, y2:y+base.h});
-  ui.sub = s.extra.length; markDirty(); renderAll();
-  toast('同じ番号の矩形を追加しました。ドラッグで位置・大きさを調整できます');
+function bboxOf(s, part){
+  if(s.type === 'rect'){ const R = rectNorm(part); return {x1:R.x, y1:R.y, x2:R.x+R.w, y2:R.y+R.h}; }
+  if(s.type === 'point') return {x1:part.x, y1:part.y, x2:part.x, y2:part.y};
+  const xs = part.pts.map(p => p[0]), ys = part.pts.map(p => p[1]);
+  return {x1:Math.min(...xs), y1:Math.min(...ys), x2:Math.max(...xs), y2:Math.max(...ys)};
 }
-function removeRect(s, ri){
-  if(rectsOf(s).length < 2) return;
+/* 同一番号の図を追加(矩形=クリック位置が中心、矢印・線・点=元の図から右下へずらしたコピー) */
+function addPart(s, ri, pt){
+  const p = curPage(), base = partsOf(s)[ri] || s, off = unitOf(p)*5;
+  let np;
+  if(s.type === 'rect'){
+    const R = rectNorm(base);
+    const x = Math.max(0, Math.min(pt.x - R.w/2, p.w - R.w)), y = Math.max(0, Math.min(pt.y - R.h/2, p.h - R.h));
+    np = {x1:x, y1:y, x2:x+R.w, y2:y+R.h};
+    if(base.rot) np.rot = base.rot;
+  } else {
+    const b = bboxOf(s, base);
+    const dx = (b.x2 + off > p.w) ? -off : off, dy = (b.y2 + off > p.h) ? -off : off;
+    np = (s.type === 'point') ? {x:base.x + dx, y:base.y + dy} : {pts: base.pts.map(q => [q[0]+dx, q[1]+dy])};
+  }
   pushSnap(snap());
-  if(ri === 0){ const e = s.extra.shift(); s.x1 = e.x1; s.y1 = e.y1; s.x2 = e.x2; s.y2 = e.y2; }
-  else s.extra.splice(ri-1, 1);
+  (s.extra = s.extra || []).push(np);
+  ui.sub = s.extra.length; markDirty(); renderAll();
+  toast(`同じ番号の${TYPES[s.type].label}を追加しました。ドラッグで位置を調整できます`);
+}
+function removePart(s, ri){
+  if(partsOf(s).length < 2) return;
+  pushSnap(snap());
+  if(ri === 0){
+    const e = s.extra.shift();
+    if(s.type === 'rect'){ s.x1 = e.x1; s.y1 = e.y1; s.x2 = e.x2; s.y2 = e.y2; if(e.rot) s.rot = e.rot; else delete s.rot; }
+    else if(s.type === 'point'){ s.x = e.x; s.y = e.y; }
+    else s.pts = e.pts;
+  } else s.extra.splice(ri-1, 1);
   if(!s.extra.length) delete s.extra;
   ui.sub = 0; markDirty(); renderAll();
 }
@@ -560,26 +616,41 @@ function endDraw(){
 function beginDrag(kind, s, key, pt){
   ui.drag = {kind, id:s.id, key, ri:ui.sub, start:pt, orig:JSON.parse(JSON.stringify(s)), snap:snap(), moved:false};
 }
-function applyDrag(pt){
+function applyDrag(pt, shift){
   const d = ui.drag, s = state.shapes.find(x => x.id === d.id); if(!s) return;
   const dx = pt.x - d.start.x, dy = pt.y - d.start.y;
   if(!d.moved){
     if(Math.hypot(dx,dy)*ui.zoom < 3) return;
     d.moved = true; pushSnap(d.snap);
   }
-  const o = d.orig;
+  const t = partsOf(s)[d.ri] || s, o = partsOf(d.orig)[d.ri] || d.orig;
   if(d.kind === 'body'){
-    if(s.type === 'rect'){ const t = rectsOf(s)[d.ri] || s, ot = rectsOf(o)[d.ri] || o; t.x1=ot.x1+dx; t.x2=ot.x2+dx; t.y1=ot.y1+dy; t.y2=ot.y2+dy; }
-    else if(s.type === 'point'){ s.x=o.x+dx; s.y=o.y+dy; }
-    else s.pts = o.pts.map(p => [p[0]+dx, p[1]+dy]);
+    if(s.type === 'rect'){ t.x1=o.x1+dx; t.x2=o.x2+dx; t.y1=o.y1+dy; t.y2=o.y2+dy; }
+    else if(s.type === 'point'){ t.x=o.x+dx; t.y=o.y+dy; }
+    else t.pts = o.pts.map(p => [p[0]+dx, p[1]+dy]);
   } else if(s.type === 'rect'){
-    const k = d.key, t = rectsOf(s)[d.ri] || s;
-    if(k.includes('w')) t.x1 = pt.x;
-    if(k.includes('e')) t.x2 = pt.x;
-    if(k.includes('n')) t.y1 = pt.y;
-    if(k.includes('s')) t.y2 = pt.y;
+    const c0 = rcenter(o), th = (o.rot||0)*Math.PI/180, k = d.key;
+    if(k === 'rot'){
+      let deg = Math.atan2(pt.x - c0.x, -(pt.y - c0.y))*180/Math.PI;
+      if(shift) deg = Math.round(deg/15)*15;
+      deg = Math.round(deg*10)/10;
+      if(Math.abs(deg) < 0.05) delete t.rot; else t.rot = deg;
+    } else {
+      const q = rotPt(pt, c0, -th);
+      t.x1 = o.x1; t.x2 = o.x2; t.y1 = o.y1; t.y2 = o.y2;
+      if(k.includes('w')) t.x1 = q.x;
+      if(k.includes('e')) t.x2 = q.x;
+      if(k.includes('n')) t.y1 = q.y;
+      if(k.includes('s')) t.y2 = q.y;
+      /* 回転している矩形でも、反対側の辺(角)が動かないように位置を補正する */
+      const ax = k.includes('w') ? o.x2 : k.includes('e') ? o.x1 : (o.x1+o.x2)/2;
+      const ay = k.includes('n') ? o.y2 : k.includes('s') ? o.y1 : (o.y1+o.y2)/2;
+      const G0 = rotPt({x:ax, y:ay}, c0, th), G1 = rotPt({x:ax, y:ay}, rcenter(t), th);
+      const ox = G0.x - G1.x, oy = G0.y - G1.y;
+      t.x1 += ox; t.x2 += ox; t.y1 += oy; t.y2 += oy;
+    }
   } else {
-    s.pts[+d.key] = [pt.x, pt.y];
+    t.pts[+d.key] = [pt.x, pt.y];
   }
   renderCanvas();
 }
@@ -587,7 +658,7 @@ function endDrag(){
   const d = ui.drag; ui.drag = null; if(!d) return;
   if(d.moved){
     const s = state.shapes.find(x => x.id === d.id);
-    if(s && s.type === 'rect') rectsOf(s).forEach(normRect);
+    if(s && s.type === 'rect') partsOf(s).forEach(normRect);
     markDirty(); renderCanvas();
   }
 }
@@ -617,7 +688,7 @@ svg.addEventListener('pointerdown', e => {
   } else if(ui.sel){ select(null); }
 });
 svg.addEventListener('pointermove', e => {
-  if(ui.drag) applyDrag(toImg(e));
+  if(ui.drag) applyDrag(toImg(e), e.shiftKey);
   else if(ui.draw) moveDraw(toImg(e));
 });
 const upHandler = () => { if(ui.drag) endDrag(); else if(ui.draw) endDraw(); };
@@ -655,22 +726,20 @@ svg.addEventListener('contextmenu', e => {
   const ri = rEl ? +rEl.dataset.ri : (s.id === ui.sel ? ui.sub : 0);
   select(s.id, {sub:ri});
   const pt = toImg(e), items = [];
-  const multi = s.type === 'rect' && rectsOf(s).length > 1;
-  if(s.type === 'rect'){
-    items.push(['同一番号矩形を追加', () => addRect(s, ri, pt)]);
-    if(multi) items.push(['この矩形だけ削除', () => removeRect(s, ri)]);
-  }
+  const part = partsOf(s)[ri] || s, multi = partsOf(s).length > 1, L = TYPES[s.type].label;
+  items.push([`同一番号${L}を追加`, () => addPart(s, ri, pt)]);
+  if(multi) items.push([`この${L}だけ削除`, () => removePart(s, ri)]);
   if(s.type === 'arrow' || s.type === 'line'){
-    const seg = nearestSegment(s, pt);
-    const near = nearestVertex(s, pt, 14/ui.zoom);
+    const seg = nearestSegment(part, pt);
+    const near = nearestVertex(part, pt, 14/ui.zoom);
     items.push(['点を追加', () => {
-      pushSnap(snap()); s.pts.splice(seg.i+1, 0, seg.q); markDirty(); renderCanvas();
+      pushSnap(snap()); part.pts.splice(seg.i+1, 0, seg.q); markDirty(); renderCanvas();
     }]);
-    if(near >= 0 && s.pts.length > 2) items.push(['点を削除', () => {
-      pushSnap(snap()); s.pts.splice(near, 1); markDirty(); renderCanvas();
+    if(near >= 0 && part.pts.length > 2) items.push(['点を削除', () => {
+      pushSnap(snap()); part.pts.splice(near, 1); markDirty(); renderCanvas();
     }]);
   }
-  items.push([multi ? '図を削除(同一番号の矩形ごと)' : '図を削除', () => deleteShape(s.id), true]);
+  items.push([multi ? `図を削除(同一番号の${L}ごと)` : '図を削除', () => deleteShape(s.id), true]);
   ctx.innerHTML = '';
   const hd = document.createElement('div'); hd.className = 'ch'; hd.textContent = `${numOf(s)}番 ${TYPES[s.type].label}`; ctx.appendChild(hd);
   items.forEach(([label, fn, dng]) => {
@@ -913,20 +982,24 @@ async function pagePngBlob(p){
 }
 function shapePos(s){
   const r = n => Math.round(n);
-  if(s.type === 'rect'){
-    const one = o => { const R = rectNorm(o); return `左上(${r(R.x)}, ${r(R.y)}) サイズ ${r(R.w)}×${r(R.h)}`; };
-    const list = rectsOf(s);
-    return list.length === 1 ? one(s) : `矩形が${list.length}個(すべて同じ指示の対象) ` + list.map((o,i) => `[${i+1}] ${one(o)}`).join(' / ');
-  }
-  if(s.type === 'point') return `位置(${r(s.x)}, ${r(s.y)})`;
-  const path = s.pts.map(p => `(${r(p[0])}, ${r(p[1])})`).join(' → ');
-  return (s.type === 'arrow' ? '矢印の経路(最後が矢の先端): ' : '線の経路: ') + path;
+  const one = o => {
+    if(s.type === 'rect'){
+      const R = rectNorm(o);
+      const rot = o.rot ? (o.rot > 0 ? ` 時計回りに${r(o.rot)}度回転` : ` 反時計回りに${r(-o.rot)}度回転`) : '';
+      return `左上(${r(R.x)}, ${r(R.y)}) サイズ ${r(R.w)}×${r(R.h)}` + rot;
+    }
+    if(s.type === 'point') return `位置(${r(o.x)}, ${r(o.y)})`;
+    return (s.type === 'arrow' ? '矢印の経路(最後が矢の先端): ' : '線の経路: ') + o.pts.map(p => `(${r(p[0])}, ${r(p[1])})`).join(' → ');
+  };
+  const list = partsOf(s);
+  if(list.length === 1) return one(s);
+  return `${TYPES[s.type].label}が${list.length}個(すべて同じ指示の対象) ` + list.map((o,i) => `[${i+1}] ${one(o)}`).join(' / ');
 }
 function buildMd(){
   const L = [];
   L.push('# 指示書', '');
   L.push('注釈付き画像の番号バッジ(丸数字)が、下の番号に対応します。番号は置いた順の通し番号で、画像をまたいで続きます。');
-  L.push('座標は画像ピクセル(左上が原点)です。矩形=範囲、矢印=向き・指す先、点=位置、線=境界や範囲を示します。同じ番号の矩形が複数ある場合は、そのすべてが1つの指示の対象です。', '');
+  L.push('座標は画像ピクセル(左上が原点)です。矩形=範囲、矢印=向き・指す先、点=位置、線=境界や範囲を示します。同じ番号の図(矩形・矢印・点・線)が複数ある場合は、そのすべてが1つの指示の対象です。矩形は回転していることがあります(その場合は回転角を記載)。', '');
   L.push('## 画像一覧');
   state.pages.forEach((p,i) => L.push(`- ${p.name} → ${pngName(p,i)} (${p.w}×${p.h})`));
   L.push('', '## 指示');
@@ -977,24 +1050,60 @@ async function saveZip(){
     else toast('保存をキャンセルしました');
   }catch(err){ console.error(err); alert('ZIPの作成に失敗しました: ' + err.message); }
 }
-async function savePng(){
-  const p = curPage(); if(!p) return;
-  try{ await download(await pagePngBlob(p), pngName(p, state.pages.indexOf(p))); }
-  catch(err){ console.error(err); alert('PNGの作成に失敗しました: ' + err.message); }
+async function savePngs(){
+  if(!state.pages.length) return;
+  try{
+    toast('PNGを作成しています…', 6000);
+    const files = [];
+    for(let i = 0; i < state.pages.length; i++){
+      const p = state.pages[i];
+      files.push({name:pngName(p,i), blob:await pagePngBlob(p)});
+    }
+    const api = window.pywebview && window.pywebview.api;
+    if(api && api.save_files){
+      const out = [];
+      for(const fl of files) out.push({name:fl.name, b64:await blobToB64(fl.blob)});
+      const dir = await api.save_files(out);
+      toast(dir ? `PNG ${files.length}枚を保存しました` : '保存をキャンセルしました');
+    } else {
+      for(const fl of files){ await download(fl.blob, fl.name); await new Promise(r => setTimeout(r, 350)); }
+      toast(files.length > 1 ? `PNG ${files.length}枚を順に保存しました(ブラウザが複数ダウンロードの許可を求めることがあります)` : 'PNGを保存しました');
+    }
+  }catch(err){ console.error(err); alert('PNGの作成に失敗しました: ' + err.message); }
 }
-async function copyMd(){
-  const t = buildMd();
-  try{ await navigator.clipboard.writeText(t); toast('指示文をコピーしました'); }
-  catch(_){
-    const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
-    try{ document.execCommand('copy'); toast('指示文をコピーしました'); }catch(e2){ toast('コピーに失敗しました'); }
-    ta.remove();
-  }
+async function saveMd(){
+  try{
+    const r = await download(new Blob([buildMd()], {type:'text/markdown'}), 'instructions.md');
+    toast(r !== null ? '指示文(instructions.md)を保存しました' : '保存をキャンセルしました');
+  }catch(err){ console.error(err); alert('保存に失敗しました: ' + err.message); }
 }
+function askReset(){
+  const bgEl = $('modalBg'), md = $('modal');
+  md.innerHTML = `<h3>リセットしますか?</h3><div style="font-size:14px;color:#1a1a1c">保存しないと画像と指示内容が消えます。</div>
+    <div class="row"><button class="btn" id="rstCancel">キャンセル</button><button class="btn dangerfill" id="rstOk">リセットする</button></div>`;
+  bgEl.hidden = false;
+  const close = () => { bgEl.hidden = true; md.innerHTML = ''; };
+  $('rstCancel').onclick = close;
+  $('rstOk').onclick = () => { close(); doReset(); };
+  $('rstCancel').focus();
+}
+function doReset(){
+  state.pages = []; state.shapes = [];
+  ui.page = null; ui.sel = null; ui.sub = 0; ui.view = false; ui.tool = 'select'; ui.fit = true;
+  ui.dirty = false; ui.drag = null; ui.draw = null;
+  hist.u.length = 0; hist.r.length = 0; bg.dataset.pid = '';
+  $('tagDirty').hidden = true;
+  renderAll(); toast('リセットしました');
+}
+const zm = () => $('zipMenu');
+function closeZipMenu(){ zm().hidden = true; $('btnZipMenu').setAttribute('aria-expanded','false'); }
+$('btnZipMenu').onclick = e => { e.stopPropagation(); const o = zm().hidden; zm().hidden = !o; $('btnZipMenu').setAttribute('aria-expanded', String(o)); };
+$('mPng').onclick = () => { closeZipMenu(); savePngs(); };
+$('mMd').onclick = () => { closeZipMenu(); saveMd(); };
+document.addEventListener('click', e => { if(!zm().hidden && !e.target.closest('.split')) closeZipMenu(); });
+$('btnReset').onclick = askReset;
 $('btnSaveHtml').onclick = saveHtml;
 $('btnZip').onclick = saveZip;
-$('btnPng').onclick = savePng;
-$('btnCopy').onclick = copyMd;
 $('btnMode').onclick = () => setView(!ui.view);
 $('btnUndo').onclick = undo;
 $('btnRedo').onclick = redo;
@@ -1007,8 +1116,8 @@ document.querySelectorAll('.tool').forEach(b => b.onclick = () => setTool(b.data
 document.addEventListener('keydown', e => {
   const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable;
   if(e.key === 'Escape'){
-    hideCtx();
-    if(!$('modalBg').hidden){ $('pdfCancel') && $('pdfCancel').click(); return; }
+    hideCtx(); if(!zm().hidden){ closeZipMenu(); return; }
+    if(!$('modalBg').hidden){ ($('pdfCancel') || $('rstCancel')).click(); return; }
     if(ui.draw){ ui.draw = null; renderCanvas(); return; }
     if(!typing && ui.sel) select(null);
     return;
@@ -1026,7 +1135,7 @@ window.addEventListener('beforeunload', e => { if(ui.dirty && state.pages.length
 
 /* ---- 起動 ---- */
 renderAll();
-window.__app = {state, ui};  // 動作確認用
+window.__app = {state, ui, buildMd};  // 動作確認用
 })();
 </script>
 </body>
