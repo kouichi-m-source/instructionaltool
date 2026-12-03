@@ -1387,6 +1387,7 @@ const HELP = (function(){
       $('prev').disabled = idx === 0;
       $('next').textContent = idx >= secs.length - 1 ? '最初へ' : '次へ →';
       $('main').scrollTop = 0;
+      if(nav[idx] && nav[idx].scrollIntoView) nav[idx].scrollIntoView({block:'nearest'});
     }
     nav.forEach(function(b, j){ b.onclick = function(){ show(j); }; });
     $('prev').onclick = function(){ show(idx - 1); };
@@ -1403,11 +1404,16 @@ body{margin:0;height:100vh;display:flex;flex-direction:column;font-family:${FONT
 header{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#f3f5f9;border-bottom:1px solid #d9dde3}
 header b{font-size:16px}
 #pos{color:#5f6368;font-size:12px}
-#nav{display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px;border-bottom:1px solid #d9dde3;background:#fafbfc}
-#nav button{width:30px;height:30px;border-radius:50%;border:1px solid #c9ccd2;background:#fff;font-size:12px;font-weight:700;color:#333;cursor:pointer;padding:0}
+.wrap{flex:1;min-height:0;display:flex}
+#nav{width:230px;flex:none;overflow:auto;display:flex;flex-direction:column;gap:2px;padding:10px 8px;border-right:1px solid #d9dde3;background:#fafbfc}
+#nav .cap{font-size:11px;font-weight:700;color:#5f6368;padding:2px 8px 6px}
+#nav button{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;border:0;border-radius:8px;background:none;padding:8px 10px;font:inherit;font-size:13px;line-height:1.4;color:#333;cursor:pointer}
+#nav button .n{flex:none;width:22px;height:22px;border-radius:50%;border:1px solid #c9ccd2;background:#fff;font-size:11px;font-weight:700;text-align:center;line-height:20px}
 #nav button:hover{background:#eef1ff}
-#nav button.on{background:#0017C1;border-color:#0017C1;color:#fff}
-#main{flex:1;min-height:0;overflow:auto;padding:14px 18px}
+#nav button.on{background:#0017C1;color:#fff;font-weight:700}
+#nav button.on .n{background:#fff;color:#0017C1;border-color:#fff}
+@media (max-width:560px){#nav{width:150px}#nav button{font-size:12px;padding:6px}}
+#main{flex:1;min-width:0;overflow:auto;padding:14px 18px}
 .step[hidden]{display:none}
 .fig{border:1px solid #d9dde3;border-radius:10px;background:#f3f5f8;padding:8px}
 .fig svg{display:block;width:100%;height:auto}
@@ -1420,9 +1426,9 @@ footer button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid #
 footer button.primary{background:#0017C1;border-color:#0017C1;color:#fff;font-weight:700}
 footer button:disabled{opacity:.4;cursor:default}`;
     const secs = STEPS.map((st, i) => `<section class="step" hidden><div class="fig">${st.fig()}</div><h3>${i+1}. ${st.t}</h3>${st.html}</section>`).join('');
-    const nav = STEPS.map((st, i) => `<button title="${st.t}">${i+1}</button>`).join('');
+    const nav = '<div class="cap">目次</div>' + STEPS.map((st, i) => `<button title="${st.t}"><span class="n">${i+1}</span><span>${st.t}</span></button>`).join('');
     return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>使い方 - 指示注釈ツール</title><style>${css}</style></head><body>
-<header><b>使い方</b><span id="pos"></span></header><nav id="nav">${nav}</nav><div id="main">${secs}</div>
+<header><b>使い方</b><span id="pos"></span></header><div class="wrap"><nav id="nav">${nav}</nav><div id="main">${secs}</div></div>
 <footer><button id="prev">← 前へ</button><span class="tip">矢印キー(← →)でも切り替えられます。このウィンドウは、ツールとは別に動かせます</span><button id="next" class="primary">次へ →</button></footer>
 <script>(${popupMain.toString()})();<\/script></body></html>`;
   }
