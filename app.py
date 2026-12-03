@@ -1,8 +1,8 @@
 """指示注釈ツール (instructionaltool) - HTMLを内蔵したWindows用アプリ版。
 
 instructionaltool.html を、Windows標準のWebView2で表示するだけの薄い包みです。
-画面(JavaScript)からは save_file だけを呼べます。保存先は、保存ダイアログで
-ユーザーが選んだ場所に限ります。
+画面(JavaScript)からは、保存(save_file / save_files)と、使い方を別ウィンドウで開く
+(open_help)だけを呼べます。保存先は、保存ダイアログでユーザーが選んだ場所に限ります。
 """
 import base64
 import os
@@ -29,6 +29,47 @@ def resource_path(name):
 
 class Api:
     """画面(JavaScript)から呼ばれる機能。"""
+
+    def __init__(self):
+        self._help = None  # 使い方ウィンドウ(アンダースコア始まりは画面から呼べない)
+
+    def open_help(self, html):
+        """使い方を、メインとは別のウィンドウで開く。開いていれば前面に出す。"""
+        if not isinstance(html, str) or len(html) > 2_000_000:
+            return False
+        win = self._help
+        if win is not None:
+            try:
+                win.restore()
+                win.show()
+                win.on_top = True
+                win.on_top = False
+                return True
+            except Exception:
+                self._help = None
+        win = webview.create_window(
+            "使い方 - " + APP_TITLE,
+            html=html,
+            width=780,
+            height=900,
+            min_size=(420, 360),
+            resizable=True,
+        )
+        win.events.closed += self._on_help_closed
+        self._help = win
+        return True
+
+    def _on_help_closed(self):
+        self._help = None
+
+    def close_help(self):
+        """メインを閉じるときに、使い方ウィンドウも一緒に閉じる。"""
+        win, self._help = self._help, None
+        if win is not None:
+            try:
+                win.destroy()
+            except Exception:
+                pass
 
     def save_file(self, filename, b64):
         """Windowsの保存ダイアログを開き、選ばれた場所へ保存する。
@@ -86,15 +127,17 @@ def show_error(message):
 
 
 def main():
+    api = Api()
     window_kwargs = dict(
         title=APP_TITLE,
         url=resource_path(HTML_NAME),
-        js_api=Api(),
+        js_api=api,
         width=1440,
         height=900,
         min_size=(960, 640),
     )
-    webview.create_window(**window_kwargs)
+    main_window = webview.create_window(**window_kwargs)
+    main_window.events.closed += api.close_help
     try:
         webview.start(gui="edgechromium" if sys.platform == "win32" else None)
     except Exception as exc:  # WebView2が無い場合など

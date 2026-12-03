@@ -103,24 +103,6 @@ input[type=range]{width:120px;accent-color:var(--primary)}
 #toast.on{opacity:.95}
 .stage,.stage svg,.stage svg text{user-select:none;-webkit-user-select:none}
 .stage svg *{-webkit-user-drag:none}
-.helpWin{position:fixed;right:16px;top:64px;width:min(640px,calc(100vw - 24px));height:min(78vh,780px);min-width:360px;min-height:300px;max-width:98vw;max-height:96vh;z-index:80;background:#fff;border:1px solid #b9bfca;border-radius:12px;box-shadow:0 10px 36px rgba(0,0,0,.32);display:flex;flex-direction:column;overflow:hidden;resize:both}
-.helpWin[hidden]{display:none}
-.helpHead{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);background:#f3f5f9;cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
-.helpHead b{font-size:15px}
-.helpHead .grip{color:#9aa0a8;letter-spacing:1px;font-size:12px}
-#helpPos{color:var(--sub);font-size:12px;margin-right:auto}
-#helpNav{display:flex;flex-wrap:wrap;gap:5px;padding:8px 14px;border-bottom:1px solid var(--line);background:#fafbfc}
-#helpNav button{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:#fff;font-size:12px;font-weight:700;padding:0;color:#333}
-#helpNav button:hover{background:#eef1ff}
-#helpNav button.on{background:var(--primary);border-color:var(--primary);color:#fff}
-#helpMain{flex:1;min-height:0;overflow:auto;padding:12px 16px}
-#helpFig{border:1px solid var(--line);border-radius:10px;background:#f3f5f8;padding:8px}
-#helpFig svg{display:block;width:100%;height:auto}
-#helpText h3{margin:14px 0 6px;font-size:17px}
-#helpText p,#helpText li{line-height:1.8;font-size:14px}
-#helpText ul{padding-left:20px;margin:6px 0}
-.helpFoot{display:flex;align-items:center;gap:10px;padding:8px 26px 8px 14px;border-top:1px solid var(--line)}
-.helpTip{flex:1;font-size:11px;color:var(--sub);text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:900px){.main{grid-template-columns:1fr;grid-template-rows:60% 40%}.panel{border-left:none;border-top:1px solid var(--line)}}
 </style>
 </head>
@@ -1391,69 +1373,88 @@ const HELP = (function(){
       <li><b>Ctrl+Z</b> 元に戻す / <b>Ctrl+Y</b>(Ctrl+Shift+Z)やり直す / <b>Ctrl+V</b> 貼り付け / <b>Ctrl+ホイール</b> 拡大・縮小</li></ul>`}
   ];
 
-  let win = null, idx = 0;
-  function build(){
-    win = document.createElement('div'); win.className = 'helpWin'; win.hidden = true;
-    win.setAttribute('role', 'dialog'); win.setAttribute('aria-label', '使い方');
-    win.innerHTML = `<div class="helpHead" id="helpHead"><span class="grip">⋮⋮</span><b>使い方</b><span id="helpPos"></span><button class="btn" id="helpClose">閉じる</button></div>
-      <div id="helpNav"></div>
-      <div id="helpMain"><div id="helpFig"></div><div id="helpText"></div></div>
-      <div class="helpFoot"><button class="btn" id="helpPrev">← 前へ</button><span class="helpTip">ヘッダーをドラッグで移動、右下をドラッグで大きさを変更。開いたままツールを操作できます</span><button class="btn primary" id="helpNext">次へ →</button></div>`;
-    document.body.appendChild(win);
-    const nav = win.querySelector('#helpNav');
-    STEPS.forEach((st, i) => {
-      const b = document.createElement('button'); b.textContent = i + 1; b.title = st.t;
-      b.onclick = () => show(i); nav.appendChild(b);
+  /* 別ウィンドウに表示する、単独のHTMLを組み立てる */
+  function popupMain(){
+    var idx = 0;
+    var secs = [].slice.call(document.querySelectorAll('.step'));
+    var nav = [].slice.call(document.querySelectorAll('#nav button'));
+    var $ = function(id){ return document.getElementById(id); };
+    function show(i){
+      idx = Math.max(0, Math.min(secs.length - 1, i));
+      secs.forEach(function(s, j){ s.hidden = j !== idx; });
+      nav.forEach(function(b, j){ b.classList.toggle('on', j === idx); });
+      $('pos').textContent = (idx + 1) + ' / ' + secs.length;
+      $('prev').disabled = idx === 0;
+      $('next').textContent = idx >= secs.length - 1 ? '最初へ' : '次へ →';
+      $('main').scrollTop = 0;
+    }
+    nav.forEach(function(b, j){ b.onclick = function(){ show(j); }; });
+    $('prev').onclick = function(){ show(idx - 1); };
+    $('next').onclick = function(){ show(idx >= secs.length - 1 ? 0 : idx + 1); };
+    document.addEventListener('keydown', function(e){
+      if(e.key === 'ArrowLeft'){ e.preventDefault(); show(idx - 1); }
+      else if(e.key === 'ArrowRight'){ e.preventDefault(); show(idx + 1); }
     });
-    win.querySelector('#helpClose').onclick = close;
-    win.querySelector('#helpPrev').onclick = () => show(idx - 1);
-    win.querySelector('#helpNext').onclick = () => idx >= STEPS.length - 1 ? close() : show(idx + 1);
-    /* ヘッダーをつかんで自由に動かせる(ツールの操作はそのまま続けられる) */
-    const head = win.querySelector('#helpHead'); let dr = null;
-    head.addEventListener('pointerdown', e => {
-      if(e.target.closest('button')) return;
-      const r = win.getBoundingClientRect();
-      win.style.left = r.left + 'px'; win.style.top = r.top + 'px'; win.style.right = 'auto';
-      dr = {dx: e.clientX - r.left, dy: e.clientY - r.top};
-      head.setPointerCapture(e.pointerId); e.preventDefault();
-    });
-    head.addEventListener('pointermove', e => {
-      if(!dr) return;
-      win.style.left = Math.max(80 - win.offsetWidth, Math.min(window.innerWidth - 80, e.clientX - dr.dx)) + 'px';
-      win.style.top = Math.max(0, Math.min(window.innerHeight - 40, e.clientY - dr.dy)) + 'px';
-    });
-    const end = () => { dr = null; };
-    head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
+    show(0);
   }
-  function show(i){
-    idx = Math.max(0, Math.min(STEPS.length - 1, i));
-    const st = STEPS[idx];
-    win.querySelector('#helpFig').innerHTML = st.fig();
-    win.querySelector('#helpText').innerHTML = `<h3>${idx+1}. ${st.t}</h3>` + st.html;
-    win.querySelector('#helpPos').textContent = `${idx+1} / ${STEPS.length}`;
-    win.querySelectorAll('#helpNav button').forEach((b, j) => b.classList.toggle('on', j === idx));
-    win.querySelector('#helpPrev').disabled = idx === 0;
-    win.querySelector('#helpNext').textContent = idx >= STEPS.length - 1 ? '閉じる' : '次へ →';
-    win.querySelector('#helpMain').scrollTop = 0;
+  function docHTML(){
+    const css = `*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column;font-family:${FONT};color:#1a1a1c;background:#fff;font-size:14px}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#f3f5f9;border-bottom:1px solid #d9dde3}
+header b{font-size:16px}
+#pos{color:#5f6368;font-size:12px}
+#nav{display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px;border-bottom:1px solid #d9dde3;background:#fafbfc}
+#nav button{width:30px;height:30px;border-radius:50%;border:1px solid #c9ccd2;background:#fff;font-size:12px;font-weight:700;color:#333;cursor:pointer;padding:0}
+#nav button:hover{background:#eef1ff}
+#nav button.on{background:#0017C1;border-color:#0017C1;color:#fff}
+#main{flex:1;min-height:0;overflow:auto;padding:14px 18px}
+.step[hidden]{display:none}
+.fig{border:1px solid #d9dde3;border-radius:10px;background:#f3f5f8;padding:8px}
+.fig svg{display:block;width:100%;height:auto}
+h3{margin:14px 0 6px;font-size:17px}
+p,li{line-height:1.8;font-size:14px}
+ul{padding-left:20px;margin:6px 0}
+footer{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #d9dde3}
+.tip{flex:1;font-size:11px;color:#5f6368;text-align:center}
+footer button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid #c9ccd2;background:#fff;cursor:pointer}
+footer button.primary{background:#0017C1;border-color:#0017C1;color:#fff;font-weight:700}
+footer button:disabled{opacity:.4;cursor:default}`;
+    const secs = STEPS.map((st, i) => `<section class="step" hidden><div class="fig">${st.fig()}</div><h3>${i+1}. ${st.t}</h3>${st.html}</section>`).join('');
+    const nav = STEPS.map((st, i) => `<button title="${st.t}">${i+1}</button>`).join('');
+    return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>使い方 - 指示注釈ツール</title><style>${css}</style></head><body>
+<header><b>使い方</b><span id="pos"></span></header><nav id="nav">${nav}</nav><div id="main">${secs}</div>
+<footer><button id="prev">← 前へ</button><span class="tip">矢印キー(← →)でも切り替えられます。このウィンドウは、ツールとは別に動かせます</span><button id="next" class="primary">次へ →</button></footer>
+<script>(${popupMain.toString()})();<\/script></body></html>`;
   }
-  function open(){ if(!win) build(); win.hidden = false; show(idx); }
-  function close(){ if(win) win.hidden = true; }
-  const isOpen = () => !!win && !win.hidden;
-  const hasFocus = () => !!win && win.contains(document.activeElement);
-  document.addEventListener('keydown', e => {
-    if(!isOpen() || !hasFocus()) return;
-    if(e.key === 'ArrowLeft'){ e.preventDefault(); show(idx - 1); }
-    else if(e.key === 'ArrowRight'){ e.preventDefault(); show(idx + 1); }
-  });
+
+  /* 使い方は、ツールとは完全に別のウィンドウで開く(画面の外にも置ける)。
+     exe版はアプリ側(pywebview)が別ウィンドウを作り、ブラウザ版はポップアップで開く。 */
+  let popup = null;
+  function open(){
+    const html = docHTML();
+    if(window.pywebview && window.pywebview.api && window.pywebview.api.open_help){
+      window.pywebview.api.open_help(html);
+      return;
+    }
+    if(popup && !popup.closed){ popup.focus(); return; }
+    popup = window.open('', 'instructionaltool_help', 'popup=yes,width=780,height=880,left=80,top=40,resizable=yes,scrollbars=yes');
+    if(!popup){ toast('使い方のウィンドウを開けませんでした。ブラウザのポップアップを許可してください', 6000); return; }
+    popup.document.open(); popup.document.write(html); popup.document.close(); popup.focus();
+  }
+  function close(){
+    if(popup && !popup.closed) popup.close();
+    popup = null;
+    if(window.pywebview && window.pywebview.api && window.pywebview.api.close_help) window.pywebview.api.close_help();
+  }
+  window.addEventListener('beforeunload', () => { if(popup && !popup.closed) popup.close(); });
   $('btnHelp').onclick = open;
-  return {open, close, isOpen, hasFocus, show, STEPS};
+  return {open, close, STEPS};
 })();
 
 /* ---- キーボード ---- */
 document.addEventListener('keydown', e => {
   const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable;
   if(e.key === 'Escape'){
-    if(HELP.isOpen() && HELP.hasFocus()){ HELP.close(); return; }
     hideCtx(); if(!zm().hidden){ closeZipMenu(); return; }
     if(!$('modalBg').hidden){ ($('pdfCancel') || $('rstCancel')).click(); return; }
     if(ui.draw){ ui.draw = null; renderCanvas(); return; }
