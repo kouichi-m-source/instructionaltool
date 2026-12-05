@@ -110,10 +110,9 @@ input[type=range]{width:120px;accent-color:var(--primary)}
 <header class="top">
   <div class="brand">指示注釈ツール <span class="tag view" id="tagView" hidden>閲覧モード</span><span class="tag dirty" id="tagDirty" hidden>未保存の変更あり</span></div>
   <div class="actions">
-    <button class="btn" id="btnOpen" title="このツールで「HTMLで保存」したファイルを読み込んで、再編集できます">保存したHTMLを開く</button>
+    <button class="btn" id="btnOpen" title="「保存」で作った .shiji ファイルを読み込んで、再編集できます">保存したファイルを開く</button>
     <button class="btn" id="btnMode">閲覧モードにする</button>
-    <label class="chk" title="オフにするとファイルが軽くなります(保存したファイルでもPDF以外の編集は全てできます)"><input type="checkbox" id="chkPdf"> PDF読み込み機能も同梱(約1.4MB増)</label>
-    <button class="btn primary" id="btnSaveHtml" title="このHTMLファイル自体に画像・図形・指示を埋め込んで保存します。開き直して再編集できます">HTMLで保存</button>
+    <button class="btn primary" id="btnSaveHtml" title="画像・図形・指示を .shiji ファイルに保存します。あとで開き直して再編集できます">保存(.shiji)</button>
     <span class="split">
       <button class="btn" id="btnZip" title="注釈入りPNGと指示テキスト(instructions.md)をZIPにまとめます">Claude用zipで出力</button>
       <button class="btn caret" id="btnZipMenu" title="ほかの出力方法" aria-haspopup="true" aria-expanded="false">＞</button>
@@ -168,12 +167,11 @@ input[type=range]{width:120px;accent-color:var(--primary)}
 </main>
 
 <input type="file" id="fileInput" accept="image/*,application/pdf" multiple hidden>
-<input type="file" id="openInput" accept=".html,.htm,text/html" hidden>
+<input type="file" id="openInput" accept=".shiji,.json,application/json" hidden>
 <div class="ctx" id="ctx" hidden></div>
 <div class="modalBg" id="modalBg" hidden><div class="modal" id="modal"></div></div>
 <div id="toast"></div>
 
-<script type="application/json" id="app-data"></script>
 <!--PDFJS-BEGIN-->
 <script type="text/plain" id="pdfjs-main">/**
  * @licstart The following is the entire license notice for the
@@ -224,7 +222,6 @@ input[type=range]{width:120px;accent-color:var(--primary)}
 (function(){
 'use strict';
 /* ---- 起動直後のHTMLを控える(保存時にこれへデータを差し込む) ---- */
-const PRISTINE = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
 
 const $ = id => document.getElementById(id);
 const TYPES = {
@@ -237,23 +234,6 @@ const state = {pages:[], shapes:[], opacity:0.6};
 const ui = {tool:'select', page:null, sel:null, sub:0, zoom:1, fit:true, view:false, dirty:false, drag:null, draw:null};
 let uidCounter = 0;
 const nid = p => p + (++uidCounter) + Math.random().toString(36).slice(2,6);
-
-/* ---- 保存データの読み込み ---- */
-(function load(){
-  const t = $('app-data').textContent.trim();
-  if(!t) return;
-  try{
-    const d = JSON.parse(t);
-    if(d && Array.isArray(d.pages)){
-      state.pages = d.pages;
-      state.shapes = d.shapes || [];
-      state.opacity = (typeof d.opacity === 'number') ? d.opacity : 0.6;
-      state.shapes.forEach(s => { if(s.type==='rect'){ normRect(s); (s.extra||[]).forEach(normRect); } });
-      ui.page = state.pages.length ? state.pages[0].id : null;
-      ui.view = state.pages.length > 0;
-    }
-  }catch(err){ console.error('保存データの読み込みに失敗', err); }
-})();
 
 /* ---- 小物 ---- */
 const curPage = () => state.pages.find(p => p.id === ui.page) || null;
@@ -508,10 +488,6 @@ function updateButtons(){
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === ui.tool));
   const has = state.pages.length > 0;
   ['btnSaveHtml','btnZip','btnZipMenu','mPng','mMd'].forEach(id => $(id).disabled = !has);
-  const hasPdf = !!document.getElementById('pdfjs-main');
-  $('chkPdf').disabled = !hasPdf;
-  if(!hasPdf) $('chkPdf').checked = false;
-  $('chkPdf').parentElement.style.display = hasPdf ? '' : 'none';
   $('opacity').value = Math.round(state.opacity*100); $('opVal').textContent = Math.round(state.opacity*100) + '%';
   $('tagDirty').hidden = !ui.dirty;
   updateUndoBtns();
@@ -800,11 +776,22 @@ function showPasteMenu(e){
   if(ui.view){ hideCtx(); return; }
   openCtx(e.clientX, e.clientY, [['クリップボードから貼り付け', pasteFromClipboard]]);
 }
+let pasting = false;
 async function pasteFromClipboard(){
-  if(ui.view) return;
+  if(ui.view || pasting) return;
+  pasting = true;
   try{
     if(!navigator.clipboard || !navigator.clipboard.read) throw new Error('unsupported');
-    const items = await navigator.clipboard.read();
+    let items;
+    try{ items = await navigator.clipboard.read(); }
+    catch(e){
+      /* 許可ダイアログの直後は画面のフォーカスが戻っておらず、最初の1回だけ拒否されることがある。
+         その失敗のときに限り、少し待って1回だけやり直す(成功したときは読み直さない) */
+      if(e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')){
+        await new Promise(r => setTimeout(r, 400)); try{ window.focus(); }catch(_){}
+        items = await navigator.clipboard.read();
+      } else throw e;
+    }
     const files = [];
     for(const it of items){
       const t = it.types.find(x => x.startsWith('image/'));
@@ -815,7 +802,7 @@ async function pasteFromClipboard(){
   }catch(err){
     console.error(err);
     toast('クリップボードを読み取れませんでした。Ctrl+V で貼り付けてください', 4500);
-  }
+  }finally{ pasting = false; }
 }
 wrap.addEventListener('contextmenu', e => {
   if(e.target.closest('#svg')) return;
@@ -835,9 +822,10 @@ async function addPage(src, name){
 }
 let pasteCount = 0;
 async function handleFiles(files){
-  if(ui.view){ toast('編集モードにすると追加できます'); return; }
+  if(ui.view && !files.some(f => /\.shiji$/i.test(f.name))){ toast('編集モードにすると追加できます'); return; }
   for(const file of files){
     try{
+      if(/\.shiji$/i.test(file.name)){ await openSaved(file); break; }
       if(file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) await importPdf(file);
       else if(file.type.startsWith('image/')){
         const src = await readDataURL(file);
@@ -921,29 +909,64 @@ window.addEventListener('drop', e => {
   if(e.dataTransfer && e.dataTransfer.files.length){ e.preventDefault(); handleFiles([...e.dataTransfer.files]); }
 });
 
-/* ---- 保存したHTMLを開く(再編集) ---- */
-function extractSaved(text){
-  const O = '<scr'+'ipt type="application/json" id="app-data">', C = '</scr'+'ipt>';
-  const i = text.indexOf(O); if(i < 0) return null;
-  const j = text.indexOf(C, i); if(j < 0) return null;
-  const body = text.slice(i + O.length, j).trim(); if(!body) return null;
-  const d = JSON.parse(body);
-  return (d && Array.isArray(d.pages)) ? d : null;
+/* ---- 保存ファイル(.shiji)を開く(再編集) ---- */
+const MAX_SHIJI = 400*1024*1024;
+const IMG_SRC = /^data:image\/(png|jpeg|gif|webp);base64,/;
+function cleanPart(type, o){
+  const n = v => { const x = +v; if(!isFinite(x)) throw new Error('数値が正しくありません'); return x; };
+  if(type === 'rect'){ const r = {x1:n(o.x1), y1:n(o.y1), x2:n(o.x2), y2:n(o.y2)}; if(o.rot) r.rot = n(o.rot); return r; }
+  if(type === 'point') return {x:n(o.x), y:n(o.y)};
+  if(!Array.isArray(o.pts) || o.pts.length < 2 || o.pts.length > 500) throw new Error('線・矢印のデータが正しくありません');
+  return {pts: o.pts.map(q => [n(q[0]), n(q[1])])};
+}
+/* ファイルの中身は信用せず、必要な項目だけを取り出して型を確かめる */
+function parseShiji(text){
+  const d = JSON.parse(text);
+  if(!d || d.app !== 'instructionaltool' || !Array.isArray(d.pages) || !Array.isArray(d.shapes)) throw new Error('指示注釈ツールのファイルではありません');
+  if(d.pages.length > 200 || d.shapes.length > 5000) throw new Error('データが大きすぎます');
+  const pages = d.pages.map(p => {
+    if(!p || typeof p.src !== 'string' || !IMG_SRC.test(p.src) || !(+p.w > 0) || !(+p.h > 0)) throw new Error('画像データが正しくありません');
+    return {id:String(p.id), name:String(p.name || 'page'), src:p.src, w:+p.w, h:+p.h};
+  });
+  const ids = new Set(pages.map(p => p.id));
+  const shapes = d.shapes.map(o => {
+    if(!o || !TYPES[o.type] || !ids.has(String(o.page))) throw new Error('図形のデータが正しくありません');
+    const sh = Object.assign({id:String(o.id || nid('s')), type:o.type, page:String(o.page), text:String(o.text || '')}, cleanPart(o.type, o));
+    if(Array.isArray(o.extra) && o.extra.length) sh.extra = o.extra.slice(0, 200).map(e => cleanPart(o.type, e));
+    return sh;
+  });
+  const op = +d.opacity;
+  return {pages, shapes, opacity:(isFinite(op) && op >= 0.1 && op <= 1) ? op : 0.6};
+}
+function applyData(d){
+  state.pages = d.pages; state.shapes = d.shapes; state.opacity = d.opacity;
+  state.shapes.forEach(s => { if(s.type === 'rect'){ normRect(s); (s.extra||[]).forEach(normRect); } });
+  ui.page = state.pages.length ? state.pages[0].id : null;
+  ui.sel = null; ui.sub = 0; ui.view = false; ui.tool = 'select'; ui.fit = true; ui.dirty = false; ui.drag = null; ui.draw = null;
+  hist.u.length = 0; hist.r.length = 0; bg.dataset.pid = '';
+  $('tagDirty').hidden = true;
+  renderAll();
+}
+function openShijiText(text, quiet){
+  try{
+    const d = parseShiji(text);
+    if(!quiet && (state.pages.length || state.shapes.length) && !confirm('現在の内容は、開いたファイルの内容に置き換わります。よろしいですか?')) return;
+    applyData(d); toast('読み込みました。編集モードです');
+  }catch(err){ console.error(err); alert('このファイルは開けませんでした: ' + err.message); }
 }
 async function openSaved(file){
-  try{
-    const d = extractSaved(await file.text());
-    if(!d){ alert('このHTMLには、保存された指示データが見つかりませんでした。'); return; }
-    if((state.pages.length || state.shapes.length) && !confirm('現在の内容は、開いたファイルの内容に置き換わります。よろしいですか?')) return;
-    state.pages = d.pages; state.shapes = d.shapes || [];
-    state.opacity = (typeof d.opacity === 'number') ? d.opacity : 0.6;
-    state.shapes.forEach(s => { if(s.type === 'rect'){ normRect(s); (s.extra||[]).forEach(normRect); } });
-    ui.page = state.pages.length ? state.pages[0].id : null;
-    ui.sel = null; ui.sub = 0; ui.view = false; ui.tool = 'select'; ui.fit = true; ui.dirty = false;
-    hist.u.length = 0; hist.r.length = 0; bg.dataset.pid = '';
-    renderAll(); toast('読み込みました。編集モードです');
-  }catch(err){ console.error(err); alert('読み込みに失敗しました: ' + err.message); }
+  if(file.size > MAX_SHIJI){ alert('ファイルが大きすぎて開けません(400MBまで)'); return; }
+  openShijiText(await file.text());
 }
+/* exe版: .shiji をダブルクリックして起動したときは、そのファイルを自動で開く */
+window.addEventListener('pywebviewready', async () => {
+  try{
+    const api = window.pywebview && window.pywebview.api;
+    if(!api || !api.get_startup_file) return;
+    const r = await api.get_startup_file();
+    if(r && typeof r.text === 'string') openShijiText(r.text, true);
+  }catch(err){ console.error(err); }
+});
 $('btnOpen').onclick = () => $('openInput').click();
 $('openInput').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if(f) openSaved(f); };
 
@@ -973,27 +996,13 @@ const stamp = () => { const d = new Date(), z = n => String(n).padStart(2,'0'); 
 const safeName = s => s.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'page';
 const pngName = (p, i) => `${String(i+1).padStart(2,'0')}_${safeName(p.name)}.png`;
 
-function buildHtml(includePdf){
-  const O = '<scr'+'ipt type="application/json" id="app-data">', C = '</scr'+'ipt>';
-  const json = JSON.stringify({v:1, savedAt:new Date().toISOString(), opacity:state.opacity, pages:state.pages, shapes:state.shapes}).replace(/</g, '\\u003c');
-  let h = PRISTINE;
-  const i = h.indexOf(O), j = h.indexOf(C, i);
-  if(i < 0 || j < 0) throw new Error('テンプレートの構造を認識できませんでした');
-  h = h.slice(0, i + O.length) + json + h.slice(j);
-  if(!includePdf){
-    const B = '<!--PDFJS-'+'BEGIN-->', E = '<!--PDFJS-'+'END-->';
-    const a = h.indexOf(B), b = h.indexOf(E);
-    if(a >= 0 && b > a) h = h.slice(0, a) + h.slice(b + E.length);
-  }
-  return h;
-}
 async function saveHtml(){
   try{
-    const h = buildHtml($('chkPdf').checked && !$('chkPdf').disabled);
-    const r = await download(new Blob([h], {type:'text/html;charset=utf-8'}), `指示_${stamp()}.html`);
+    const json = JSON.stringify({app:'instructionaltool', v:2, savedAt:new Date().toISOString(), opacity:state.opacity, pages:state.pages, shapes:state.shapes});
+    const r = await download(new Blob([json], {type:'application/json'}), `指示_${stamp()}.shiji`);
     if(r === null) return;
     ui.dirty = false; $('tagDirty').hidden = true;
-    toast('HTMLを保存しました。開き直すと再編集できます');
+    toast('保存しました(.shiji)。「保存したファイルを開く」で再編集できます');
   }catch(err){ console.error(err); alert('保存に失敗しました: ' + err.message); }
 }
 function fullShapesSvg(p){
@@ -1284,16 +1293,16 @@ const HELP = (function(){
   /* 手順6: 保存・出力 */
   const s6 = () => {
     let s = `<rect x="2" y="8" width="636" height="40" rx="6" fill="#fff" stroke="#d9dde3"/>`;
-    s += btn(8, 15, 120, '保存したHTMLを開く') + btn(134, 15, 104, '閲覧モードにする') + btn(244, 15, 84, 'HTMLで保存', {fill:C.ui, stroke:C.ui, color:'#fff'}) +
-         btn(334, 15, 128, 'Claude用zipで出力') + btn(462, 15, 26, '＞') + btn(494, 15, 62, 'リセット', {stroke:'#e3b4b0', color:'#b3261e'}) + btn(562, 15, 56, '使い方');
-    s += `<rect x="238" y="11" width="96" height="34" rx="9" fill="none" stroke="#E27A00" stroke-width="2" stroke-dasharray="4 3"/>` +
-         `<rect x="330" y="11" width="164" height="34" rx="9" fill="none" stroke="#E27A00" stroke-width="2" stroke-dasharray="4 3"/>`;
+    s += btn(8, 15, 140, '保存したファイルを開く') + btn(152, 15, 104, '閲覧モードにする') + btn(260, 15, 90, '保存(.shiji)', {fill:C.ui, stroke:C.ui, color:'#fff'}) +
+         btn(354, 15, 128, 'Claude用zipで出力') + btn(482, 15, 26, '＞') + btn(512, 15, 62, 'リセット', {stroke:'#e3b4b0', color:'#b3261e'}) + btn(580, 15, 56, '使い方');
+    s += `<rect x="256" y="11" width="98" height="34" rx="9" fill="none" stroke="#E27A00" stroke-width="2" stroke-dasharray="4 3"/>` +
+         `<rect x="350" y="11" width="164" height="34" rx="9" fill="none" stroke="#E27A00" stroke-width="2" stroke-dasharray="4 3"/>`;
     /* 破線は各説明枠(y=96)の上辺中心へ垂直に降ろす */
     s += `<path d="M286 45V70H110V96M398 45V70H320V96M475 45V70H530V96" stroke="#E27A00" stroke-width="1.8" fill="none" stroke-dasharray="4 3" stroke-linejoin="round"/>` +
          [110, 320, 530].map(cx => `<circle cx="${cx}" cy="96" r="3.2" fill="#E27A00"/>`).join('');
     const card = (x, w, title, l1, l2, icons) => `<rect x="${x}" y="96" width="${w}" height="190" rx="10" fill="#fff" stroke="#c9ced6"/>` + icons +
       T(x + w/2, 190, title, 13.5, '#222', 'middle', 700) + T(x + w/2, 218, l1, 11.5, '#555', 'middle') + T(x + w/2, 236, l2, 11.5, '#555', 'middle');
-    s += card(10, 200, 'HTMLで保存', '画像・図形・指示を1ファイルに', '開き直して再編集できます', file(104, 120, 'HTML', C.ui));
+    s += card(10, 200, '保存(.shiji)', '画像・図形・指示を1ファイルに', '開き直して再編集できます', file(104, 120, 'SHIJI', C.ui));
     s += card(220, 200, 'Claude用zipで出力', '注釈入りPNG と 指示のmd を', 'まとめて、Claudeへそのまま渡せます', file(300, 120, 'ZIP', '#7a4d00'));
     s += card(430, 200, '＞ のメニュー', 'pngで画像のみ出力', 'mdで説明文のみ出力', file(468, 120, 'PNG', C.rect) + file(530, 120, 'MD', C.point));
     return S(s, 300);
@@ -1316,7 +1325,7 @@ const HELP = (function(){
     s += `<rect x="325" y="68" width="305" height="218" rx="10" fill="#fff" stroke="#c9ced6"/>` + T(339, 86, 'リセット', 13.5, '#222', 'start', 700) + btn(420, 73, 62, 'リセット', {stroke:'#e3b4b0', color:'#b3261e'});
     s += `<rect x="345" y="104" width="265" height="120" rx="10" fill="#fff" stroke="#c4c9d2"/><rect x="345" y="104" width="265" height="120" rx="10" fill="rgba(0,0,0,.04)"/>` + T(360, 126, 'リセットしますか?', 14, '#222', 'start', 700) +
          T(360, 152, '保存しないと画像と指示内容が消えます。', 11.5, '#1a1a1c') + btn(446, 184, 70, 'キャンセル') + btn(522, 184, 80, 'リセットする', {fill:'#b3261e', stroke:'#b3261e', color:'#fff'});
-    s += T(339, 250, '最初の状態に戻します。確認が出ます。', 11.5, '#555') + T(339, 268, '必要なら先に「HTMLで保存」しておきます', 11.5, '#555');
+    s += T(339, 250, '最初の状態に戻します。確認が出ます。', 11.5, '#555') + T(339, 268, '必要なら先に「保存」しておきます', 11.5, '#555');
     return S(s, 300);
   };
 
@@ -1359,15 +1368,14 @@ const HELP = (function(){
       <ul><li>各欄に、その図への指示を文章で書きます</li><li>図をクリックすると対応する指示欄が、指示欄をクリックすると対応する図が選ばれます</li>
       <li>図は半透明なので、元の画像が隠れません。濃さは上のスライダーで変えられます</li></ul>`},
     {t:'保存・出力する', fig:s6, html:`<p>用途に合わせて、3通りの出力があります。</p>
-      <ul><li><b>HTMLで保存</b>: 画像・図形・指示を1つのHTMLに埋め込みます。「保存したHTMLを開く」で読み込んで、いつでも再編集できます</li>
+      <ul><li><b>保存(.shiji)</b>: 画像・図形・指示を1つのファイルに保存します。「保存したファイルを開く」か、ファイルをこの画面へドロップすると、いつでも再編集できます。exe版は、.shiji をダブルクリックしても開けます</li>
       <li><b>Claude用zipで出力</b>: 注釈入りPNGと指示テキスト(instructions.md)をZIPにまとめます。Claudeに渡すときはこれです</li>
-      <li><b>＞ のメニュー</b>: 「pngで画像のみ出力」「mdで説明文のみ出力」</li>
-      <li>「PDF読み込み機能も同梱」をオフにすると、保存するHTMLが軽くなります</li></ul>`},
+      <li><b>＞ のメニュー</b>: 「pngで画像のみ出力」「mdで説明文のみ出力」</li></ul>`},
     {t:'閲覧モード・表示・リセット', fig:s7, html:`<p>見るだけのときや、表示の調整、やり直しのための機能です。</p>
       <ul><li><b>閲覧モード</b>: 誤って動かさないための表示専用の状態です。図や指示欄をクリックすると番号が光ります。直すときは「編集モードにする」</li>
       <li><b>濃さ</b>: 図の濃さ。<b>拡大・縮小</b>: − ＋ ボタン、または Ctrl+ホイール。「幅に合わせる」で元に戻ります</li>
       <li><b>元に戻す/やり直す</b>: 図形の操作が対象です(上限100回)</li>
-      <li><b>リセット</b>: 画像と指示をすべて消して最初の状態に戻します。確認が出ます。必要なら先にHTMLで保存してください</li></ul>`},
+      <li><b>リセット</b>: 画像と指示をすべて消して最初の状態に戻します。確認が出ます。必要なら先に保存してください</li></ul>`},
     {t:'ショートカット一覧', fig:s8, html:`<p>よく使うキー操作です。文字入力中(指示欄を編集中)は、図形のキー操作は働きません。</p>
       <ul><li>図形ツール: <b>V</b> 選択 / <b>R</b> 矩形 / <b>A</b> 矢印 / <b>P</b> 点 / <b>L</b> 線</li><li><b>Delete</b>(Backspace)で選んだ図を削除、<b>Esc</b>で選択解除・描画の中止</li>
       <li><b>Ctrl+Z</b> 元に戻す / <b>Ctrl+Y</b>(Ctrl+Shift+Z)やり直す / <b>Ctrl+V</b> 貼り付け / <b>Ctrl+ホイール</b> 拡大・縮小</li></ul>`}
@@ -1480,7 +1488,7 @@ window.addEventListener('beforeunload', e => { if(ui.dirty && state.pages.length
 
 /* ---- 起動 ---- */
 renderAll();
-window.__app = {state, ui, buildMd};  // 動作確認用
+window.__app = {state, ui, buildMd, paste:() => { pasteFromClipboard(); }};  // 動作確認用
 })();
 </script>
 </body>

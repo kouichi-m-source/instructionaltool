@@ -12,12 +12,14 @@ import webview
 
 APP_TITLE = "指示注釈ツール"
 HTML_NAME = "instructionaltool.html"
+MAX_SHIJI_BYTES = 400 * 1024 * 1024
 
 FILE_TYPES = {
     ".html": "HTMLファイル (*.html)",
     ".zip": "ZIPファイル (*.zip)",
     ".png": "PNG画像 (*.png)",
     ".md": "Markdownファイル (*.md)",
+    ".shiji": "指示注釈ファイル (*.shiji)",
 }
 
 
@@ -92,6 +94,19 @@ class Api:
         with open(path, "wb") as fh:
             fh.write(data)
         return path
+
+    def get_startup_file(self):
+        """.shiji をダブルクリック(または exe へドロップ)して起動したとき、そのファイルの中身を返す。
+
+        画面から任意のパスは渡せない。読めるのは、起動時に渡されたファイル1つだけ。
+        """
+        for arg in sys.argv[1:]:
+            if arg.lower().endswith(".shiji") and os.path.isfile(arg):
+                if os.path.getsize(arg) > MAX_SHIJI_BYTES:
+                    return None
+                with open(arg, "r", encoding="utf-8") as fh:
+                    return {"name": os.path.basename(arg), "text": fh.read()}
+        return None
 
     def save_files(self, files):
         """フォルダ選択ダイアログを1回だけ開き、複数ファイルをまとめて保存する。
