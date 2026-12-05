@@ -28,7 +28,11 @@
 ### 保存ファイル(.shiji)を開く
 
 - 「保存したファイルを開く」から選ぶか、`.shiji` を画面へドロップする
-- `.shiji` をダブルクリックして開く: 初回だけ、ファイルを右クリック →「プログラムから開く」→ instructionaltool.exe →「常にこのアプリを使う」を選びます
+- `.shiji` をダブルクリックして開く: 初回起動時に出る確認で「設定する」を選びます(あとから、右上の「関連付け」ボタンでも設定・解除できます)。設定すると、`.shiji` に専用のアイコンが付き、ダブルクリックでこのアプリが開きます
+  - 設定はこのPCのあなたのアカウントだけに作られます(管理者権限は不要)。書き込むのは `.shiji` に関する項目だけです
+  - exeを別のフォルダへ移したあとは、移した先のexeを一度起動してください。自動で登録し直します(それまでは、ダブルクリックで開けません)
+  - exeを削除する前に、「関連付け」ボタンの「解除する」で、設定を消しておくときれいです
+  - 動かさない場所(「ドキュメント」など)に置くのがおすすめです
 - 以前のバージョンで保存したHTMLは開けません
 
 ### 操作
@@ -67,11 +71,13 @@
 
 ```
 pip install -r requirements.txt
-pyinstaller --noconfirm --clean --onefile --windowed --name instructionaltool --icon icon.ico --add-data "instructionaltool.html;." --collect-all webview app.py
+pyinstaller --noconfirm --clean --onefile --windowed --name instructionaltool --icon icon.ico --add-data "instructionaltool.html;." --add-data "shiji.ico;." --collect-all webview app.py
 ```
 
 ### ファイル構成
 
 - `instructionaltool.html`: アプリ本体(HTML1ファイル)
-- `app.py`: exe用の起動部分(pywebview)。保存・フォルダ選択・使い方ウィンドウ・`.shiji` のダブルクリック起動だけを画面側へ公開しています
+- `app.py`: exe用の起動部分(pywebview)。保存・フォルダ選択・使い方ウィンドウ・`.shiji` のダブルクリック起動・関連付けの設定だけを画面側へ公開しています
+- `assoc.py`: `.shiji` の関連付け(ユーザー単位のレジストリ)の登録・確認・解除
+- `shiji.ico`: `.shiji` ファイルのアイコン
 - `icon.ico` / `icon.png`: アイコン

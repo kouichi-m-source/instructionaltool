@@ -1,14 +1,17 @@
 """指示注釈ツール (instructionaltool) - HTMLを内蔵したWindows用アプリ版。
 
 instructionaltool.html を、Windows標準のWebView2で表示するだけの薄い包みです。
-画面(JavaScript)からは、保存(save_file / save_files)と、使い方を別ウィンドウで開く
-(open_help)だけを呼べます。保存先は、保存ダイアログでユーザーが選んだ場所に限ります。
+画面(JavaScript)からは、保存(save_file / save_files)、使い方を別ウィンドウで開く(open_help)、
+起動時に渡された .shiji の読み込み(get_startup_file)、.shiji の関連付けの確認・設定・解除
+(assoc_*)だけを呼べます。保存先は、保存ダイアログでユーザーが選んだ場所に限ります。
 """
 import base64
 import os
 import sys
 
 import webview
+
+import assoc
 
 APP_TITLE = "指示注釈ツール"
 HTML_NAME = "instructionaltool.html"
@@ -108,6 +111,47 @@ class Api:
                     return {"name": os.path.basename(arg), "text": fh.read()}
         return None
 
+    def assoc_status(self):
+        """.shiji の関連付けの状態。exe以外(ソース実行など)では supported が False。"""
+        if not assoc.supported():
+            return {"supported": False}
+        try:
+            return {"supported": True, "state": assoc.status(), "asked": assoc.asked()}
+        except Exception:
+            return {"supported": False}
+
+    def assoc_set(self):
+        """.shiji をダブルクリックでこのexeで開く設定を書き込む(ユーザー単位)。"""
+        if not assoc.supported():
+            return False
+        try:
+            assoc.register(icon_src=resource_path(assoc.ICON_NAME))
+            assoc.mark_asked()
+            return True
+        except Exception:
+            return False
+
+    def assoc_unset(self):
+        """.shiji の関連付けを解除する。"""
+        if not assoc.supported():
+            return False
+        try:
+            assoc.unregister()
+            assoc.mark_asked()
+            return True
+        except Exception:
+            return False
+
+    def assoc_never_ask(self):
+        """起動時の確認を、今後は出さない。"""
+        if not assoc.supported():
+            return False
+        try:
+            assoc.mark_asked()
+            return True
+        except Exception:
+            return False
+
     def save_files(self, files):
         """フォルダ選択ダイアログを1回だけ開き、複数ファイルをまとめて保存する。
 
@@ -141,7 +185,17 @@ def show_error(message):
         print(message, file=sys.stderr)
 
 
+def refresh_association():
+    """設定済みなのに、exeを移動して古い場所を指しているときは、今の場所で登録し直す。"""
+    try:
+        if assoc.supported() and assoc.status() == "stale":
+            assoc.register(icon_src=resource_path(assoc.ICON_NAME))
+    except Exception:
+        pass
+
+
 def main():
+    refresh_association()
     api = Api()
     window_kwargs = dict(
         title=APP_TITLE,

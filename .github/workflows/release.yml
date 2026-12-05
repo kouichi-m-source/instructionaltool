@@ -27,7 +27,7 @@ jobs:
         run: python -m pip install -r requirements.txt
 
       - name: Build exe
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name instructionaltool --icon icon.ico --add-data "instructionaltool.html;." --collect-all webview app.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name instructionaltool --icon icon.ico --add-data "instructionaltool.html;." --add-data "shiji.ico;." --collect-all webview app.py
 
       - name: Check exe exists
         run: |

@@ -122,6 +122,7 @@ input[type=range]{width:120px;accent-color:var(--primary)}
       </div>
     </span>
     <button class="btn danger" id="btnReset" title="画像と指示内容をすべて消して最初の状態に戻します">リセット</button>
+    <button class="btn" id="btnAssoc" hidden title=".shiji ファイルをダブルクリックで開けるように設定します">関連付け</button>
     <button class="btn" id="btnHelp" title="使い方を、流れに沿って図つきで読めます">使い方</button>
   </div>
 </header>
@@ -966,7 +967,36 @@ window.addEventListener('pywebviewready', async () => {
     const r = await api.get_startup_file();
     if(r && typeof r.text === 'string') openShijiText(r.text, true);
   }catch(err){ console.error(err); }
+  initAssoc();
 });
+/* ---- .shiji の関連付け(exe版のみ) ---- */
+const assocApi = () => { const a = window.pywebview && window.pywebview.api; return (a && a.assoc_status) ? a : null; };
+function assocModal(html, wire){
+  const bgEl = $('modalBg'), md = $('modal');
+  md.innerHTML = html; bgEl.hidden = false;
+  const close = () => { bgEl.hidden = true; md.innerHTML = ''; };
+  wire(close); const f = md.querySelector('button.primary'); if(f) f.focus();
+}
+async function showAssoc(first){
+  const api = assocApi(); if(!api) return;
+  const st = await api.assoc_status(); if(!st || !st.supported) return;
+  const txt = {none:'まだ設定されていません。', ok:'設定済みです。.shiji をダブルクリックすると、このアプリで開きます。', stale:'設定済みですが、別の場所のアプリを指しています。「設定する」で、今のアプリに合わせられます。'}[st.state];
+  assocModal(`<h3>.shiji ファイルの関連付け</h3><div style="font-size:14px;line-height:1.7">.shiji ファイルをダブルクリックで、このアプリが開くように設定します。<br>設定はこのPCのあなたのアカウントだけに作られ、いつでも解除できます。${first ? '' : '<br><b>いまの状態:</b> ' + txt}</div>
+    <div class="row">${first ? '<button class="btn" id="asNever">今後は聞かない</button><button class="btn" id="asCancel">あとで</button>' : (st.state === 'none' ? '' : '<button class="btn" id="asOff">解除する</button>') + '<button class="btn" id="asCancel">閉じる</button>'}<button class="btn primary" id="asOn">${st.state === 'ok' ? '設定し直す' : '設定する'}</button></div>`, close => {
+    $('asCancel').onclick = close;
+    if($('asNever')) $('asNever').onclick = async () => { close(); await api.assoc_never_ask(); };
+    if($('asOff')) $('asOff').onclick = async () => { close(); toast((await api.assoc_unset()) ? '関連付けを解除しました' : '解除できませんでした', 3500); };
+    $('asOn').onclick = async () => { close(); toast((await api.assoc_set()) ? '設定しました。.shiji をダブルクリックして開けます' : '設定できませんでした', 4500); };
+  });
+}
+async function initAssoc(){
+  try{
+    const api = assocApi(); if(!api) return;
+    const st = await api.assoc_status(); if(!st || !st.supported) return;
+    $('btnAssoc').hidden = false; $('btnAssoc').onclick = () => showAssoc(false);
+    if(st.state === 'none' && !st.asked && $('modalBg').hidden) showAssoc(true);
+  }catch(err){ console.error(err); }
+}
 $('btnOpen').onclick = () => $('openInput').click();
 $('openInput').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if(f) openSaved(f); };
 
@@ -1368,7 +1398,7 @@ const HELP = (function(){
       <ul><li>各欄に、その図への指示を文章で書きます</li><li>図をクリックすると対応する指示欄が、指示欄をクリックすると対応する図が選ばれます</li>
       <li>図は半透明なので、元の画像が隠れません。濃さは上のスライダーで変えられます</li></ul>`},
     {t:'保存・出力する', fig:s6, html:`<p>用途に合わせて、3通りの出力があります。</p>
-      <ul><li><b>保存(.shiji)</b>: 画像・図形・指示を1つのファイルに保存します。「保存したファイルを開く」か、ファイルをこの画面へドロップすると、いつでも再編集できます。exe版は、.shiji をダブルクリックしても開けます</li>
+      <ul><li><b>保存(.shiji)</b>: 画像・図形・指示を1つのファイルに保存します。「保存したファイルを開く」か、ファイルをこの画面へドロップすると、いつでも再編集できます。exe版は、右上の「関連付け」で設定すると、.shiji をダブルクリックして開けます</li>
       <li><b>Claude用zipで出力</b>: 注釈入りPNGと指示テキスト(instructions.md)をZIPにまとめます。Claudeに渡すときはこれです</li>
       <li><b>＞ のメニュー</b>: 「pngで画像のみ出力」「mdで説明文のみ出力」</li></ul>`},
     {t:'閲覧モード・表示・リセット', fig:s7, html:`<p>見るだけのときや、表示の調整、やり直しのための機能です。</p>
@@ -1470,7 +1500,7 @@ document.addEventListener('keydown', e => {
   const t = e.target, typing = t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable;
   if(e.key === 'Escape'){
     hideCtx(); if(!zm().hidden){ closeZipMenu(); return; }
-    if(!$('modalBg').hidden){ ($('pdfCancel') || $('rstCancel')).click(); return; }
+    if(!$('modalBg').hidden){ const c = $('pdfCancel') || $('rstCancel') || $('asCancel'); if(c) c.click(); return; }
     if(ui.draw){ ui.draw = null; renderCanvas(); return; }
     if(!typing && ui.sel) select(null);
     return;
