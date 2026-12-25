@@ -17,6 +17,14 @@ APP_TITLE = "指示注釈ツール"
 HTML_NAME = "instructionaltool.html"
 MAX_SHIJI_BYTES = 400 * 1024 * 1024
 
+# 使い方ウィンドウの先頭に付ける。画面側から渡されるHTMLでも、外部と通信できないようにする。
+HELP_HEAD = (
+    '<!DOCTYPE html><meta charset="utf-8">'
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
+    "script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; "
+    "connect-src 'none'; base-uri 'none'; form-action 'none'\">"
+)
+
 FILE_TYPES = {
     ".html": "HTMLファイル (*.html)",
     ".zip": "ZIPファイル (*.zip)",
@@ -54,7 +62,7 @@ class Api:
                 self._help = None
         win = webview.create_window(
             "使い方 - " + APP_TITLE,
-            html=html,
+            html=HELP_HEAD + html,
             width=780,
             height=900,
             min_size=(420, 360),
