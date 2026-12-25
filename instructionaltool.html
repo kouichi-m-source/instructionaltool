@@ -112,7 +112,7 @@ input[type=range]{width:120px;accent-color:var(--primary)}
   <div class="actions">
     <button class="btn" id="btnOpen" title="「保存」で作った .shiji ファイルを読み込んで、再編集できます">保存したファイルを開く</button>
     <button class="btn" id="btnMode">閲覧モードにする</button>
-    <button class="btn primary" id="btnSaveHtml" title="画像・図形・指示を .shiji ファイルに保存します。あとで開き直して再編集できます">保存(.shiji)</button>
+    <button class="btn primary" id="btnSave" title="画像・図形・指示を .shiji ファイルに保存します。あとで開き直して再編集できます">保存(.shiji)</button>
     <span class="split">
       <button class="btn" id="btnZip" title="注釈入りPNGと指示テキスト(instructions.md)をZIPにまとめます">Claude用zipで出力</button>
       <button class="btn caret" id="btnZipMenu" title="ほかの出力方法" aria-haspopup="true" aria-expanded="false">＞</button>
@@ -222,8 +222,6 @@ input[type=range]{width:120px;accent-color:var(--primary)}
 <script id="app-main">
 (function(){
 'use strict';
-/* ---- 起動直後のHTMLを控える(保存時にこれへデータを差し込む) ---- */
-
 const $ = id => document.getElementById(id);
 const TYPES = {
   rect :{label:'矩形', color:'#E0262D'},
@@ -248,7 +246,6 @@ function rectNorm(s){ return {x:Math.min(s.x1,s.x2), y:Math.min(s.y1,s.y2), w:Ma
 function normRect(s){ const r = rectNorm(s); s.x1=r.x; s.y1=r.y; s.x2=r.x+r.w; s.y2=r.y+r.h; }
 /* 各図形は「本体(s自身のジオメトリ)」+「同一番号で追加した同種の図(s.extra)」の並び */
 const partsOf = s => [s].concat(s.extra || []);
-const rectsOf = partsOf;
 const rcenter = o => ({x:(o.x1+o.x2)/2, y:(o.y1+o.y2)/2});
 function rotPt(p, c, a){ const co = Math.cos(a), si = Math.sin(a), dx = p.x-c.x, dy = p.y-c.y; return {x:c.x+dx*co-dy*si, y:c.y+dx*si+dy*co}; }
 function toast(msg, ms){
@@ -488,7 +485,7 @@ function updateButtons(){
   $('btnMode').disabled = !state.pages.length;
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === ui.tool));
   const has = state.pages.length > 0;
-  ['btnSaveHtml','btnZip','btnZipMenu','mPng','mMd'].forEach(id => $(id).disabled = !has);
+  ['btnSave','btnZip','btnZipMenu','mPng','mMd'].forEach(id => $(id).disabled = !has);
   $('opacity').value = Math.round(state.opacity*100); $('opVal').textContent = Math.round(state.opacity*100) + '%';
   $('tagDirty').hidden = !ui.dirty;
   updateUndoBtns();
@@ -877,7 +874,7 @@ function askPdfOptions(name, n){
   });
 }
 async function importPdf(file){
-  if(!ensurePdfjs()){ alert('このファイルにはPDF読み込み機能が含まれていません。\nPDFは、元のツール(PDF機能入り)で画像化してから取り込んでください。'); return; }
+  if(!ensurePdfjs()){ alert('PDF読み込み機能が見つかりません。\n最新版をダウンロードし直すか、PDFを画像にしてから取り込んでください。'); return; }
   const buf = new Uint8Array(await file.arrayBuffer());
   const doc = await window.pdfjsLib.getDocument({data:buf, isEvalSupported:false}).promise;
   let opt = {pages:[1], width:1600};
@@ -1026,7 +1023,7 @@ const stamp = () => { const d = new Date(), z = n => String(n).padStart(2,'0'); 
 const safeName = s => s.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'page';
 const pngName = (p, i) => `${String(i+1).padStart(2,'0')}_${safeName(p.name)}.png`;
 
-async function saveHtml(){
+async function saveShiji(){
   try{
     const json = JSON.stringify({app:'instructionaltool', v:2, savedAt:new Date().toISOString(), opacity:state.opacity, pages:state.pages, shapes:state.shapes});
     const r = await download(new Blob([json], {type:'application/json'}), `指示_${stamp()}.shiji`);
@@ -1172,7 +1169,7 @@ $('mPng').onclick = () => { closeZipMenu(); savePngs(); };
 $('mMd').onclick = () => { closeZipMenu(); saveMd(); };
 document.addEventListener('click', e => { if(!zm().hidden && !e.target.closest('.split')) closeZipMenu(); });
 $('btnReset').onclick = askReset;
-$('btnSaveHtml').onclick = saveHtml;
+$('btnSave').onclick = saveShiji;
 $('btnZip').onclick = saveZip;
 $('btnMode').onclick = () => setView(!ui.view);
 $('btnUndo').onclick = undo;
