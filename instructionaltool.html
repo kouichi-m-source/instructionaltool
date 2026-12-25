@@ -315,7 +315,7 @@ function shapeMarkup(s, page, screen, selected){
     const m = partMarkup(s, part, i, page, screen, selected);
     halo += m.halo; body += m.body; hit += m.hit;
   });
-  const idAttr = screen ? ` data-id="${s.id}"` : '';
+  const idAttr = screen ? ` data-id="${esc(s.id)}"` : '';
   return `<g${idAttr}>${halo}<g opacity="${state.opacity}" pointer-events="none">${body}</g>${hit}</g>`;
 }
 function badgeMarkup(s, page, screen, numOverride){
@@ -337,7 +337,7 @@ function badgeOne(s, part, ri, page, screen, numOverride){
   cx = Math.min(Math.max(cx, r), page.w - r); cy = Math.min(Math.max(cy, r), page.h - r);
   const n = numOverride || numOf(s);
   const fs = u*(n<10 ? 1.15 : n<100 ? 0.95 : 0.75);
-  const idAttr = screen ? ` data-id="${s.id}" data-ri="${ri}" data-badge="1"` : '';
+  const idAttr = screen ? ` data-id="${esc(s.id)}" data-ri="${ri}" data-badge="1"` : '';
   return `<g${idAttr}><circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="${c}" stroke="#fff" stroke-width="${f(u*0.18)}"/>` +
          `<text x="${f(cx)}" y="${f(cy)}" dy=".35em" text-anchor="middle" font-size="${f(fs)}" font-weight="700" fill="#fff" font-family='${FONT}' pointer-events="none">${n}</text></g>`;
 }
@@ -920,19 +920,30 @@ function cleanPart(type, o){
   if(!Array.isArray(o.pts) || o.pts.length < 2 || o.pts.length > 500) throw new Error('線・矢印のデータが正しくありません');
   return {pts: o.pts.map(q => [n(q[0]), n(q[1])])};
 }
+/* id は画面のHTMLやCSSセレクタに入るため、英数字・_・- だけを認める */
+const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const isSize = v => isFinite(+v) && +v > 0;
 /* ファイルの中身は信用せず、必要な項目だけを取り出して型を確かめる */
 function parseShiji(text){
   const d = JSON.parse(text);
   if(!d || d.app !== 'instructionaltool' || !Array.isArray(d.pages) || !Array.isArray(d.shapes)) throw new Error('指示注釈ツールのファイルではありません');
   if(d.pages.length > 200 || d.shapes.length > 5000) throw new Error('データが大きすぎます');
+  const pageIds = new Map();   // ファイル内の画像id → 読み込み後のid
   const pages = d.pages.map(p => {
-    if(!p || typeof p.src !== 'string' || !IMG_SRC.test(p.src) || !(+p.w > 0) || !(+p.h > 0)) throw new Error('画像データが正しくありません');
-    return {id:String(p.id), name:String(p.name || 'page'), src:p.src, w:+p.w, h:+p.h};
+    if(!p || typeof p.src !== 'string' || !IMG_SRC.test(p.src) || !isSize(p.w) || !isSize(p.h)) throw new Error('画像データが正しくありません');
+    const key = String(p.id);
+    if(pageIds.has(key)) throw new Error('画像のデータが重複しています');
+    const id = SAFE_ID.test(key) ? key : nid('p');
+    pageIds.set(key, id);
+    return {id, name:String(p.name || 'page'), src:p.src, w:+p.w, h:+p.h};
   });
-  const ids = new Set(pages.map(p => p.id));
+  const shapeIds = new Set();
   const shapes = d.shapes.map(o => {
-    if(!o || !TYPES[o.type] || !ids.has(String(o.page))) throw new Error('図形のデータが正しくありません');
-    const sh = Object.assign({id:String(o.id || nid('s')), type:o.type, page:String(o.page), text:String(o.text || '')}, cleanPart(o.type, o));
+    if(!o || !Object.prototype.hasOwnProperty.call(TYPES, o.type) || !pageIds.has(String(o.page))) throw new Error('図形のデータが正しくありません');
+    let id = String(o.id || '');
+    if(!SAFE_ID.test(id) || shapeIds.has(id)) id = nid('s');
+    shapeIds.add(id);
+    const sh = Object.assign({id, type:o.type, page:pageIds.get(String(o.page)), text:String(o.text || '')}, cleanPart(o.type, o));
     if(Array.isArray(o.extra) && o.extra.length) sh.extra = o.extra.slice(0, 200).map(e => cleanPart(o.type, e));
     return sh;
   });
